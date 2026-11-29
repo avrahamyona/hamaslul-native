@@ -57,7 +57,6 @@ targets:
         CFBundleDisplayName: Widgets
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
-          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).HamaslulWidgetsBundle"
     entitlements:
       path: Support/Widget.entitlements
       properties:
