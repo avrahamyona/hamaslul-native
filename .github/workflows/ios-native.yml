@@ -2,6 +2,9 @@ name: iOS native unsigned IPA
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-26
@@ -51,3 +54,10 @@ jobs:
         with:
           name: native-screenshots
           path: screenshot-*.png
+      - name: Publish screenshots to a branch (to view them)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/shots && cp screenshot-*.png /tmp/shots/
+          git config user.name ci && git config user.email ci@example.invalid
+          git checkout --orphan screens && git rm -rf . -q && cp /tmp/shots/*.png . && git add *.png
+          git commit -qm "screenshots" && git push -f origin screens
