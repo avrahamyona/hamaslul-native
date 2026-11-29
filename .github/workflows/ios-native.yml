@@ -1,6 +1,15 @@
 name: iOS native unsigned IPA
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Marketing version for AltStore, e.g. 0.3.7 (empty = no release)"
+        required: false
+        default: ""
+      notes:
+        description: "Release notes shown in AltStore"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -18,6 +27,11 @@ jobs:
           unzip -oq payload.zip && rm payload.zip payload.b64
           git config user.name ci && git config user.email ci@example.invalid
           git add -A && git commit -qm "Update native sources (v0.3)" && git push origin HEAD:main
+      - name: Set version
+        if: inputs.version != ''
+        run: |
+          sed -i '' -E "s/CFBundleShortVersionString: \".*\"/CFBundleShortVersionString: \"${{ inputs.version }}\"/; s/CFBundleVersion: \".*\"/CFBundleVersion: \"${{ github.run_number }}\"/" project.yml
+          grep -E 'CFBundle(Short)?Version' project.yml
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
@@ -33,6 +47,39 @@ jobs:
           mkdir -p Payload
           cp -r "build/Build/Products/Release-iphoneos/Hamaslul Sheli.app" Payload/
           zip -qr hamaslul-sheli-native.ipa Payload
+      - name: Publish GitHub release and AltStore source
+        if: inputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          SIZE=$(stat -f%z hamaslul-sheli-native.ipa)
+          gh release create "v$VER" hamaslul-sheli-native.ipa --title "v$VER" --notes "${NOTES:-v$VER}"
+          python3 - <<'EOF'
+          import json, os, datetime
+          v=os.environ['VER']; n=os.environ['NOTES'] or 'v'+v
+          repo='avrahamyona/hamaslul-native'
+          ver={"version":v,"date":datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),
+               "size":int(open('/dev/stdin').read() if False else os.path.getsize('hamaslul-sheli-native.ipa')),
+               "downloadURL":f"https://github.com/{repo}/releases/download/v{v}/hamaslul-sheli-native.ipa",
+               "localizedDescription":n,"minOSVersion":"17.0"}
+          try: old=json.load(open('altstore.json'))
+          except Exception: old=None
+          if old: vers=[ver]+[x for x in old['apps'][0]['versions'] if x['version']!=v]
+          else: vers=[ver]
+          src={"name":"Hamaslul Sheli","identifier":"app.hamaslul.sheli.source",
+               "sourceURL":f"https://raw.githubusercontent.com/{repo}/main/altstore.json",
+               "apps":[{"name":"Hamaslul Sheli","bundleIdentifier":"app.hamaslul.sheli",
+                 "developerName":"Avraham Yona","subtitle":"Personal management",
+                 "localizedDescription":"Hamaslul Sheli, personal management app.",
+                 "iconURL":f"https://raw.githubusercontent.com/{repo}/main/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+                 "tintColor":"3A86FF","versions":vers,"appPermissions":{"entitlements":[],"privacy":{}}}],
+               "news":[]}
+          json.dump(src,open('altstore.json','w'),indent=2)
+          EOF
+          git config user.name ci && git config user.email ci@example.invalid
+          git add altstore.json && git commit -qm "AltStore source v$VER" && git pull -q --rebase origin main && git push origin HEAD:main
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
