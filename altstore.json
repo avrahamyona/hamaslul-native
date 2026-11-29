@@ -1,0 +1,31 @@
+{
+  "name": "Hamaslul Sheli",
+  "identifier": "app.hamaslul.sheli.source",
+  "sourceURL": "https://raw.githubusercontent.com/avrahamyona/hamaslul-native/main/altstore.json",
+  "apps": [
+    {
+      "name": "Hamaslul Sheli",
+      "bundleIdentifier": "app.hamaslul.sheli",
+      "developerName": "Avraham Yona",
+      "subtitle": "Personal management",
+      "localizedDescription": "Hamaslul Sheli, personal management app.",
+      "iconURL": "https://raw.githubusercontent.com/avrahamyona/hamaslul-native/main/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+      "tintColor": "3A86FF",
+      "versions": [
+        {
+          "version": "0.3.6",
+          "date": "2026-11-29T16:05:19Z",
+          "size": 442367,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.3.6/hamaslul-sheli-native.ipa",
+          "localizedDescription": "First release through the AltStore source (same app as v6)",
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
