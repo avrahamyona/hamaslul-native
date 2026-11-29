@@ -18,7 +18,7 @@ final class CalendarService: ObservableObject {
 
     private func requestCalendar() {
         if #available(iOS 17.0, *) {
-            store.requestReadOnlyAccessToEvents { [weak self] granted, _ in
+            store.requestFullAccessToEvents { [weak self] granted, _ in
                 DispatchQueue.main.async {
                     self?.calendarDenied = !granted
                     if granted { self?.loadEvents() }
