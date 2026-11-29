@@ -32,14 +32,19 @@ jobs:
       - name: Simulator screenshots (verification aid)
         continue-on-error: true
         run: |
+          xcodebuild -downloadPlatform iOS
           xcodebuild -project "Hamaslul Sheli.xcodeproj" -scheme "Hamaslul Sheli" \
-            -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO -derivedDataPath build-sim build
-          xcrun simctl boot "iPhone 16" || true
-          xcrun simctl install booted "build-sim/Build/Products/Debug-iphonesimulator/Hamaslul Sheli.app"
-          xcrun simctl launch booted app.hamaslul.sheli
-          sleep 5
-          xcrun simctl io booted screenshot screenshot-home.png
+          RT=$(xcrun simctl list runtimes available | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*' | tail -1)
+          DT=$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-1[0-9][^)]*' | grep -v -E 'Pro|Plus|Air|e$' | head -1)
+          echo "runtime=$RT devicetype=$DT"
+          UDID=$(xcrun simctl create shot "$DT" "$RT")
+          xcrun simctl boot "$UDID"
+          xcrun simctl install "$UDID" "build-sim/Build/Products/Debug-iphonesimulator/Hamaslul Sheli.app"
+          xcrun simctl launch "$UDID" app.hamaslul.sheli
+          sleep 8
+          xcrun simctl io "$UDID" screenshot screenshot-home.png
       - name: Upload screenshots
         continue-on-error: true
         uses: actions/upload-artifact@v4
