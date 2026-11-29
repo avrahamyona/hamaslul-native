@@ -70,3 +70,12 @@ extension View {
         self.simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
     }
 }
+
+extension View {
+    func fieldStyle() -> some View {
+        self.padding(11)
+            .background(T.field)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T.line))
+    }
+}
