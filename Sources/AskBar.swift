@@ -7,25 +7,36 @@ struct AskBar: View {
     @State private var showAnswer = false
     @State private var hideWork: DispatchWorkItem?
 
-    private func ask() {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return }
-        if q.hasPrefix("הוסף ") {
-            let title = String(q.dropFirst(5))
-            store.addTask(title: title, area: "לימודים", time: "")
-            answer = ["נוסף להיום: " + title]
-        } else {
-            let hits = store.state.tasks.filter { $0.title.contains(q) || $0.area.contains(q) }
-            answer = hits.isEmpty
-                ? ["לא נמצא כלום. כדי להוסיף משימה כתוב: הוסף ..."]
-                : hits.map { ($0.done ? "✓ " : "• ") + $0.title + " (" + $0.area + ", " + $0.day + ")" }
-        }
-        query = ""
+    // Free, no-backend route to Instinct: WhatsApp click-to-chat, question prefilled.
+    private static let instinctWaURL = "https://wa.me/16508702892?text="
+
+    private func flash(_ lines: [String]) {
+        answer = lines
         showAnswer = true
         hideWork?.cancel()
         let w = DispatchWorkItem { showAnswer = false }
         hideWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: w)
+    }
+
+    private func ask() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        query = ""
+        if q.hasPrefix("הוסף ") {
+            let title = String(q.dropFirst(5))
+            store.addTask(title: title, area: "לימודים", time: "")
+            flash(["נוסף להיום: " + title])
+            return
+        }
+        // Everything else goes to Instinct on WhatsApp, prefilled.
+        let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+        if let url = URL(string: AskBar.instinctWaURL + encoded) {
+            hideKeyboard()
+            UIApplication.shared.open(url)
+        } else {
+            flash(["לא הצלחתי לפתוח את וואטסאפ."])
+        }
     }
 
     var body: some View {
@@ -43,9 +54,10 @@ struct AskBar: View {
                 .shadow(color: T.ink.opacity(0.25), radius: 15, y: 8)
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+                .onTapGesture { showAnswer = false }
             }
             HStack(spacing: 8) {
-                TextField("שאל את חיים שלי...", text: $query)
+                TextField("שאל את חיים שלי", text: $query)
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white)
                     .tint(.white)

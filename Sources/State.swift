@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import WidgetKit
 
 struct TaskItem: Codable, Identifiable, Equatable {
     var id: Int
@@ -23,6 +24,7 @@ struct Social: Codable, Equatable {
 }
 
 // Same JSON schema as the web app (mislol.v1) so exports import cleanly.
+// Every field is optional at decode time so older backups (web app, v0.2) still load.
 struct AppState: Codable, Equatable {
     var tasks: [TaskItem] = []
     var auto: Bool = true
@@ -31,10 +33,30 @@ struct AppState: Codable, Equatable {
     var manual: Bool = false
     var gibush: Gibush = Gibush()
     var social: Social = Social()
+    var showCalRem: Bool = true
+
+    private enum CodingKeys: String, CodingKey {
+        case tasks, auto, candle, havdalah, manual, gibush, social, showCalRem
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tasks = try c.decodeIfPresent([TaskItem].self, forKey: .tasks) ?? []
+        auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? true
+        candle = try c.decodeIfPresent(String.self, forKey: .candle) ?? "16:16"
+        havdalah = try c.decodeIfPresent(String.self, forKey: .havdalah) ?? "17:20"
+        manual = try c.decodeIfPresent(Bool.self, forKey: .manual) ?? false
+        gibush = try c.decodeIfPresent(Gibush.self, forKey: .gibush) ?? Gibush()
+        social = try c.decodeIfPresent(Social.self, forKey: .social) ?? Social()
+        showCalRem = try c.decodeIfPresent(Bool.self, forKey: .showCalRem) ?? true
+    }
 }
 
 final class Store: ObservableObject {
     @Published var state = AppState() { didSet { persist() } }
+    @Published var pendingAddFocus = false
 
     static let areas = ["לימודים", "מד״א", "הדרכה", "עלה הדס", "כושר", "הרחבת אופקים", "אחר"]
     static let groups: [(String, [String])] = [
@@ -59,6 +81,34 @@ final class Store: ObservableObject {
     private func persist() {
         guard let data = try? JSONEncoder().encode(state) else { return }
         try? data.write(to: url, options: .atomic)
+        publishWidgetSnapshot()
+    }
+
+    // Share a tiny snapshot with the widget extension via the App Group,
+    // then ask WidgetKit to refresh. No-op if the group is not provisioned.
+    func publishWidgetSnapshot() {
+        let today = Store.todayKey
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: Date())
+        let counts = (0..<7).map { i -> Int in
+            let d = cal.date(byAdding: .day, value: i, to: start) ?? start
+            return state.tasks.filter { $0.day == Store.key(of: d) && !$0.done }.count
+        }
+        let snap = WidgetSnapshot(
+            updated: Date(),
+            greeting: greeting,
+            todayOpen: state.tasks.filter { $0.day == today && !$0.done }.count,
+            todayTasks: tasks(for: today).prefix(3).map { SnapTask(title: $0.title, area: $0.area, time: $0.time, done: $0.done) },
+            gibushWeek: state.gibush.week,
+            gibushGoalWeek: state.gibush.goalWeek,
+            socialReady: state.social.ready,
+            socialEdit: state.social.edit,
+            candle: state.candle,
+            havdalah: state.havdalah,
+            shabbatActive: state.manual,
+            weekCounts: counts)
+        WidgetSnapshotStore.save(snap)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func exportData() -> Data {

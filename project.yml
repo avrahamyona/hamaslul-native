@@ -8,17 +8,36 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Sources
+      - path: Sources
+        excludes:
+          - "Widget/**"
       - Assets.xcassets
+      - he.lproj
+    dependencies:
+      - target: HamaslulWidgets
+        embed: true
     info:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: Hamaslul Sheli
-        CFBundleShortVersionString: "0.2"
+        CFBundleShortVersionString: "0.3"
         CFBundleVersion: "1"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        CFBundleURLTypes:
+          - CFBundleURLName: app.hamaslul.sheli
+            CFBundleURLSchemes:
+              - hamaslul
+        NSCalendarsReadAccessUsageDescription: "כדי להציג את אירועי היום שלך במסך הבית"
+        NSCalendarsUsageDescription: "כדי להציג את אירועי היום שלך במסך הבית"
+        NSRemindersUsageDescription: "כדי להציג את התזכורות שלך להיום במסך הבית"
+        NSRemindersFullAccessUsageDescription: "כדי להציג את התזכורות שלך להיום במסך הבית"
+    entitlements:
+      path: Support/App.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.hamaslul.sheli
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.hamaslul.sheli
@@ -26,3 +45,26 @@ targets:
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  HamaslulWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Sources/Shared
+      - Sources/Widget
+    info:
+      path: Support/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: Widgets
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).HamaslulWidgetsBundle"
+    entitlements:
+      path: Support/Widget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.hamaslul.sheli
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.hamaslul.sheli.widgets
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"

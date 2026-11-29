@@ -28,25 +28,41 @@ struct Screen<Content: View>: View {
     }
 }
 
+enum AppTab: Int {
+    case home = 0, tiles, fit, social, more
+}
+
 struct RootView: View {
     @EnvironmentObject var store: Store
     @State private var tick = Date()
+    @State private var selection: AppTab = AppTab(rawValue: UserDefaults.standard.integer(forKey: "startTab")) ?? .home
     private let minute = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        TabView {
-            Screen(now: tick) { HomeView() }
+        TabView(selection: $selection) {
+            Screen(now: tick) { HomeView(selectedTab: $selection) }
                 .tabItem { Label("בית", systemImage: "house") }
+                .tag(AppTab.home)
             Screen(now: tick) { TilesView() }
                 .tabItem { Label("תחומים", systemImage: "square.grid.2x2") }
+                .tag(AppTab.tiles)
             Screen(now: tick) { FitView() }
                 .tabItem { Label("כושר", systemImage: "figure.strengthtraining.traditional") }
+                .tag(AppTab.fit)
             Screen(now: tick) { SocialView() }
                 .tabItem { Label("תוכן", systemImage: "play.rectangle") }
+                .tag(AppTab.social)
             Screen(now: tick) { MoreView() }
                 .tabItem { Label("עוד", systemImage: "ellipsis") }
+                .tag(AppTab.more)
         }
         .tint(T.blue)
         .onReceive(minute) { tick = $0 }
+        .onOpenURL { url in
+            if url.scheme == "hamaslul", url.host == "add" {
+                selection = .home
+                store.pendingAddFocus = true
+            }
+        }
     }
 }

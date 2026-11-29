@@ -18,6 +18,7 @@ struct MoreView: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var importNote = ""
+    @State private var pickedDay: DayPick?
 
     private var weekDays: [Date] {
         let cal = Calendar.current
@@ -33,19 +34,23 @@ struct MoreView: View {
                     ForEach(weekDays, id: \.self) { d in
                         let isSat = Calendar.current.component(.weekday, from: d) == 7
                         let open = store.tasks(for: Store.key(of: d)).filter { !$0.done }.count
-                        HStack {
-                            Text(Store.hebrewDay.string(from: d))
-                            Spacer()
-                            Text(isSat ? "שבת" : "\(open) פתוחות")
-                                .font(.caption2)
-                                .foregroundStyle(isSat ? T.shab : T.blue)
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Color(hex: 0xeef3fb))
-                                .clipShape(Capsule())
+                        Button { pickedDay = DayPick(date: d) } label: {
+                            HStack {
+                                Text(Store.hebrewDay.string(from: d))
+                                Spacer()
+                                Text(isSat ? "שבת" : "\(open) פתוחות")
+                                    .font(.caption2)
+                                    .foregroundStyle(isSat ? T.shab : T.blue)
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(Color(hex: 0xeef3fb))
+                                    .clipShape(Capsule())
+                            }
+                            .font(isSat ? .callout.weight(.bold) : .callout)
+                            .foregroundStyle(isSat ? T.shab : T.ink)
+                            .padding(.vertical, 5)
+                            .contentShape(Rectangle())
                         }
-                        .font(isSat ? .callout.weight(.bold) : .callout)
-                        .foregroundStyle(isSat ? T.shab : T.ink)
-                        .padding(.vertical, 5)
+                        .buttonStyle(.plain)
                     }
                 }
 
@@ -87,6 +92,12 @@ struct MoreView: View {
                 }
 
                 Card {
+                    SectionTitle(text: "שילובים")
+                    Toggle("הצג לוח שנה ותזכורות במסך הבית", isOn: bind(store, \.showCalRem))
+                        .tint(T.blue).foregroundStyle(T.ink)
+                }
+
+                Card {
                     SectionTitle(text: "גיבוי")
                     HStack(spacing: 8) {
                         Button("ייצוא נתונים לקובץ") { exporting = true }
@@ -106,7 +117,10 @@ struct MoreView: View {
             .padding(.vertical, 14)
         }
         .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .background(T.bg)
+        .dismissKeyboardOnTap()
+        .sheet(item: $pickedDay) { pick in DayTasksView(day: pick.date) }
         .fileExporter(isPresented: $exporting,
                       document: JSONDoc(data: store.exportData()),
                       contentType: .json,
@@ -121,5 +135,48 @@ struct MoreView: View {
                 importNote = "לא הצלחתי לקרוא את הקובץ."
             }
         }
+    }
+}
+
+struct DayPick: Identifiable {
+    let date: Date
+    var id: TimeInterval { date.timeIntervalSince1970 }
+}
+
+struct DayTasksView: View {
+    @EnvironmentObject var store: Store
+    let day: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(Store.hebrewDay.string(from: day))
+                .font(.system(size: 20, weight: .heavy)).foregroundStyle(T.ink)
+            let tasks = store.tasks(for: Store.key(of: day))
+            if tasks.isEmpty {
+                Text("אין משימות ליום זה.").foregroundStyle(T.mut).font(.callout)
+            }
+            ForEach(tasks) { t in
+                HStack(spacing: 10) {
+                    Button {
+                        if let i = store.state.tasks.firstIndex(where: { $0.id == t.id }) {
+                            store.state.tasks[i].done.toggle()
+                        }
+                    } label: {
+                        Image(systemName: t.done ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(t.done ? T.blue : Color(hex: 0xb9c6d6))
+                    }
+                    .buttonStyle(.plain)
+                    Text(t.title)
+                        .strikethrough(t.done)
+                        .foregroundStyle(t.done ? T.mut : T.ink)
+                    Spacer()
+                    Text(t.time).font(.caption).foregroundStyle(T.mut)
+                }
+            }
+            Spacer()
+        }
+        .padding(20)
+        .presentationDetents([.medium])
     }
 }

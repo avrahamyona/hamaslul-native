@@ -34,6 +34,8 @@ struct SocialView: View {
             .padding(.top, 14)
         }
         .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .background(T.bg)
+        .dismissKeyboardOnTap()
     }
 }
