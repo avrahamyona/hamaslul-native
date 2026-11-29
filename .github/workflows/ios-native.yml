@@ -48,6 +48,8 @@ jobs:
       - name: Simulator screenshots (verification aid)
         continue-on-error: true
         run: |
+          set +e
+          exec > >(tee sim.log) 2>&1
           xcodebuild -downloadPlatform iOS
           xcodebuild -project "Hamaslul Sheli.xcodeproj" -scheme "Hamaslul Sheli" \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
@@ -75,7 +77,7 @@ jobs:
       - name: Publish screenshots to a branch (to view them)
         continue-on-error: true
         run: |
-          mkdir -p /tmp/shots && cp screenshot-*.png /tmp/shots/
+          mkdir -p /tmp/shots && cp screenshot-*.png /tmp/shots/ ; grep -E 'error|Unable|failed|runtime=' sim.log | tail -30 > /tmp/shots/sim-errors.txt; tail -25 sim.log > /tmp/shots/sim-tail.txt
           git config user.name ci && git config user.email ci@example.invalid
-          git checkout --orphan screens && git rm -rf . -q && cp /tmp/shots/*.png . && git add *.png
+          git checkout --orphan screens && git rm -rf . -q && cp /tmp/shots/* . && git add sim-*.txt; git add screenshot-*.png || true
           git commit -qm "screenshots" && git push -f origin screens
