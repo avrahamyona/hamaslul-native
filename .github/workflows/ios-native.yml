@@ -43,10 +43,11 @@ jobs:
           DT=$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-1[0-9][^)]*' | grep -v -E 'Pro|Plus|Air|e$' | head -1)
           echo "runtime=$RT devicetype=$DT"
           UDID=$(xcrun simctl create shot "$DT" "$RT")
-          xcrun simctl boot "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "build-sim/Build/Products/Debug-iphonesimulator/Hamaslul Sheli.app"
           xcrun simctl launch "$UDID" app.hamaslul.sheli
-          sleep 8
+          sleep 10
           xcrun simctl io "$UDID" screenshot screenshot-home.png
       - name: Upload screenshots
         continue-on-error: true
