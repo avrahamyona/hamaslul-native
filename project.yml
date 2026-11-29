@@ -12,14 +12,13 @@ targets:
         excludes:
           - "Widget/**"
       - Assets.xcassets
-      - he.lproj
     dependencies:
       - target: HamaslulWidgets
         embed: true
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: Hamaslul Sheli
+        CFBundleDisplayName: חיים שלי
         CFBundleShortVersionString: "0.3"
         CFBundleVersion: "1"
         UILaunchScreen: {}
