@@ -60,7 +60,7 @@ jobs:
           UDID=$(xcrun simctl create shot "$DT" "$RT")
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "build-sim/Build/Products/Debug-iphonesimulator/Hamaslul Sheli.app"
+          xcrun simctl install "$UDID" "build-sim/Build/Products/Debug-iphonesimulator/Hamaslul Sheli.app"; echo "install rc=$?"
           for t in 0:home 1:tiles 2:fit 3:social 4:more; do
             n=${t%%:*}; name=${t##*:}
             xcrun simctl terminate "$UDID" app.hamaslul.sheli || true
@@ -77,7 +77,7 @@ jobs:
       - name: Publish screenshots to a branch (to view them)
         continue-on-error: true
         run: |
-          mkdir -p /tmp/shots && cp screenshot-*.png /tmp/shots/ ; grep -E 'error|Unable|failed|runtime=' sim.log | tail -30 > /tmp/shots/sim-errors.txt; tail -25 sim.log > /tmp/shots/sim-tail.txt
+          mkdir -p /tmp/shots && cp screenshot-*.png /tmp/shots/ ; grep -E 'error|Unable|failed|runtime=' sim.log | tail -30 > /tmp/shots/sim-errors.txt; sed -n '/runtime=/,$p' sim.log | head -40 > /tmp/shots/sim-head.txt
           git config user.name ci && git config user.email ci@example.invalid
           git checkout --orphan screens && git rm -rf . -q && cp /tmp/shots/* . && git add sim-*.txt; git add screenshot-*.png || true
           git commit -qm "screenshots" && git push -f origin screens
