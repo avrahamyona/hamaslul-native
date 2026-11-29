@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unpack new sources and commit them to main
+        if: hashFiles('payload.b64') != ''
         run: |
           python3 -c "import base64; open('payload.zip','wb').write(base64.b64decode(open('payload.b64').read()))"
           rm -rf Sources he.lproj Assets.xcassets icon.b64 project.yml README-NATIVE.md
