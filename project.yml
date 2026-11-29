@@ -30,6 +30,7 @@ targets:
             CFBundleURLSchemes:
               - hamaslul
         NSCalendarsReadAccessUsageDescription: "כדי להציג את אירועי היום שלך במסך הבית"
+        NSCalendarsFullAccessUsageDescription: "כדי להציג את אירועי היום שלך במסך הבית"
         NSCalendarsUsageDescription: "כדי להציג את אירועי היום שלך במסך הבית"
         NSRemindersUsageDescription: "כדי להציג את התזכורות שלך להיום במסך הבית"
         NSRemindersFullAccessUsageDescription: "כדי להציג את התזכורות שלך להיום במסך הבית"
