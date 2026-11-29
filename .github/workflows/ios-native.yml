@@ -10,8 +10,13 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - name: Decode icon (uploaded as text)
-        run: python3 -c "import base64; open('Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png','wb').write(base64.b64decode(open('icon.b64').read()))"
+      - name: Unpack new sources and commit them to main
+        run: |
+          python3 -c "import base64; open('payload.zip','wb').write(base64.b64decode(open('payload.b64').read()))"
+          rm -rf Sources he.lproj Assets.xcassets icon.b64 project.yml README-NATIVE.md
+          unzip -oq payload.zip && rm payload.zip payload.b64
+          git config user.name ci && git config user.email ci@example.invalid
+          git add -A && git commit -qm "Update native sources (v0.3)" && git push origin HEAD:main
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
@@ -53,9 +58,13 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "build-sim/Build/Products/Debug-iphonesimulator/Hamaslul Sheli.app"
-          xcrun simctl launch "$UDID" app.hamaslul.sheli
-          sleep 10
-          xcrun simctl io "$UDID" screenshot screenshot-home.png
+          for t in 0:home 1:tiles 2:fit 3:social 4:more; do
+            n=${t%%:*}; name=${t##*:}
+            xcrun simctl terminate "$UDID" app.hamaslul.sheli || true
+            xcrun simctl launch "$UDID" app.hamaslul.sheli -startTab $n
+            sleep 7
+            xcrun simctl io "$UDID" screenshot screenshot-$name.png
+          done
       - name: Upload screenshots
         continue-on-error: true
         uses: actions/upload-artifact@v4
