@@ -9,9 +9,7 @@ targets:
     platform: iOS
     sources:
       - Sources
-    resources:
       - Assets.xcassets
-      - he.lproj
     info:
       path: Support/Info.plist
       properties:
