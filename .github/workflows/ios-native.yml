@@ -1,0 +1,48 @@
+name: iOS native unsigned IPA
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode icon (uploaded as text)
+        run: python3 -c "import base64; open('Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png','wb').write(base64.b64decode(open('icon.b64').read()))"
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen
+      - name: Build unsigned (device)
+        run: |
+          xcodebuild -project "Hamaslul Sheli.xcodeproj" -scheme "Hamaslul Sheli" \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build clean build
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -r "build/Build/Products/Release-iphoneos/Hamaslul Sheli.app" Payload/
+          zip -qr hamaslul-sheli-native.ipa Payload
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamaslul-sheli-native.ipa
+          path: hamaslul-sheli-native.ipa
+      - name: Simulator screenshots (verification aid)
+        continue-on-error: true
+        run: |
+          xcodebuild -project "Hamaslul Sheli.xcodeproj" -scheme "Hamaslul Sheli" \
+            -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 16' \
+            CODE_SIGNING_ALLOWED=NO -derivedDataPath build-sim build
+          xcrun simctl boot "iPhone 16" || true
+          xcrun simctl install booted "build-sim/Build/Products/Debug-iphonesimulator/Hamaslul Sheli.app"
+          xcrun simctl launch booted app.hamaslul.sheli
+          sleep 5
+          xcrun simctl io booted screenshot screenshot-home.png
+      - name: Upload screenshots
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-screenshots
+          path: screenshot-*.png
