@@ -32,6 +32,13 @@ jobs:
         with:
           name: hamaslul-sheli-native.ipa
           path: hamaslul-sheli-native.ipa
+      - name: Publish IPA to a branch (to fetch it)
+        continue-on-error: true
+        run: |
+          mkdir /tmp/ipa && cp hamaslul-sheli-native.ipa /tmp/ipa/ && cd /tmp/ipa
+          git init -q -b ipa && git config user.name ci && git config user.email ci@example.invalid
+          git add . && git commit -qm ipa
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ipa
       - name: Simulator screenshots (verification aid)
         continue-on-error: true
         run: |
