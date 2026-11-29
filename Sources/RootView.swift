@@ -4,6 +4,30 @@ func bind<V>(_ store: Store, _ kp: WritableKeyPath<AppState, V>) -> Binding<V> {
     Binding(get: { store.state[keyPath: kp] }, set: { store.state[keyPath: kp] = $0 })
 }
 
+// Wraps each tab's content. safeAreaInset is applied INSIDE the tab, where the
+// tab bar owns the bottom safe area, so the ask bar always lands above the tab
+// bar instead of covering it.
+struct Screen<Content: View>: View {
+    @EnvironmentObject var store: Store
+    let now: Date
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .safeAreaInset(edge: .top) {
+                if store.shabbatNow(now) {
+                    Text("שבת שלום. ההתראות מושתקות עד צאת השבת.")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(T.shab)
+                }
+            }
+            .safeAreaInset(edge: .bottom) { AskBar() }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var store: Store
     @State private var tick = Date()
@@ -11,29 +35,18 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            HomeView()
+            Screen(now: tick) { HomeView() }
                 .tabItem { Label("בית", systemImage: "house") }
-            TilesView()
+            Screen(now: tick) { TilesView() }
                 .tabItem { Label("תחומים", systemImage: "square.grid.2x2") }
-            FitView()
+            Screen(now: tick) { FitView() }
                 .tabItem { Label("כושר", systemImage: "figure.strengthtraining.traditional") }
-            SocialView()
+            Screen(now: tick) { SocialView() }
                 .tabItem { Label("תוכן", systemImage: "play.rectangle") }
-            MoreView()
+            Screen(now: tick) { MoreView() }
                 .tabItem { Label("עוד", systemImage: "ellipsis") }
         }
         .tint(T.blue)
-        .safeAreaInset(edge: .top) {
-            if store.shabbatNow(tick) {
-                Text("שבת שלום. ההתראות מושתקות עד צאת השבת.")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(T.shab)
-            }
-        }
-        .safeAreaInset(edge: .bottom) { AskBar() }
         .onReceive(minute) { tick = $0 }
     }
 }
