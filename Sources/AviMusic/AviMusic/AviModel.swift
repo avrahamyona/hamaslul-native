@@ -23,6 +23,16 @@ struct AviLibrary: Codable, Equatable {
     enum K: String, CodingKey { case liked, history, playlists }
 }
 
+/// Who owns the audio session and the lock-screen controls: songs or podcast episodes.
+enum AviAudio {
+    enum Owner { case music, podcast }
+    @MainActor static var owner: Owner = .music
+}
+extension Notification.Name {
+    static let aviMusicStarted = Notification.Name("aviMusicStarted")
+    static let aviPodStarted = Notification.Name("aviPodStarted")
+}
+
 @MainActor
 final class AviModel: ObservableObject {
     @Published var lib = AviLibrary() { didSet { save() } }
@@ -49,10 +59,14 @@ final class AviModel: ObservableObject {
         if let d = try? Data(contentsOf: libURL), let v = try? JSONDecoder().decode(AviLibrary.self, from: d) { lib = v }
         configureSession()
         configureRemote()
+        NotificationCenter.default.addObserver(forName: .aviPodStarted, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in if self?.isPlaying == true { self?.toggle() } }
+        }
         timeObs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
             Task { @MainActor in
                 guard let self else { return }
                 self.position = t.seconds.isFinite ? t.seconds : 0
+                if self.isPlaying && !self.loading { AviStats.shared.tick(position: self.position, id: self.current?.id, artist: self.current?.artist) }
                 if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 { self.duration = d }
                 self.updateNowPlayingTime()
             }
@@ -122,12 +136,17 @@ final class AviModel: ObservableObject {
     func playNext(_ t: AviTrack) {
         if queue.isEmpty { play(t) } else { queue.insert(t, at: min(index + 1, queue.count)) }
     }
+    func addToEnd(_ t: AviTrack) {
+        if queue.isEmpty { play(t) } else { queue.append(t) }
+    }
     func jump(to i: Int) { guard queue.indices.contains(i) else { return }; index = i; start() }
 
     private func start() {
         guard let t = current else { return }
         retries = 0
         message = nil
+        AviAudio.owner = .music
+        NotificationCenter.default.post(name: .aviMusicStarted, object: nil)
         loading = true; position = 0; duration = Double(t.dur)
         lib.history.removeAll { $0.id == t.id }
         lib.history.insert(t, at: 0)
@@ -165,7 +184,7 @@ final class AviModel: ObservableObject {
             let item = AVPlayerItem(asset: asset)
             self.player.replaceCurrentItem(with: item)
             self.endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.next() }
+                Task { @MainActor in guard AviAudio.owner == .music else { return }; self?.next() }
             }
             self.statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
                 Task { @MainActor in
@@ -191,7 +210,11 @@ final class AviModel: ObservableObject {
         }
     }
     func toggle() {
-        if isPlaying { player.pause() } else { player.play() }
+        if isPlaying { player.pause() } else {
+            AviAudio.owner = .music
+            NotificationCenter.default.post(name: .aviMusicStarted, object: nil)
+            player.play()
+        }
         isPlaying.toggle(); updateNowPlayingTime()
     }
     func next() {
@@ -199,7 +222,7 @@ final class AviModel: ObservableObject {
         index += 1; start()
     }
     func previous() {
-        if position > 5 { seek(0); return }
+        if position > 3 { seek(0); return }
         guard index > 0 else { seek(0); return }
         index -= 1; start()
     }
@@ -215,12 +238,12 @@ final class AviModel: ObservableObject {
     }
     private func configureRemote() {
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { [weak self] _ in Task { @MainActor in if self?.isPlaying == false { self?.toggle() } }; return .success }
-        c.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in if self?.isPlaying == true { self?.toggle() } }; return .success }
-        c.nextTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.next() }; return .success }
-        c.previousTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.previous() }; return .success }
+        c.playCommand.addTarget { [weak self] _ in Task { @MainActor in guard AviAudio.owner == .music else { return }; if self?.isPlaying == false { self?.toggle() } }; return .success }
+        c.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in guard AviAudio.owner == .music else { return }; if self?.isPlaying == true { self?.toggle() } }; return .success }
+        c.nextTrackCommand.addTarget { [weak self] _ in Task { @MainActor in guard AviAudio.owner == .music else { return }; self?.next() }; return .success }
+        c.previousTrackCommand.addTarget { [weak self] _ in Task { @MainActor in guard AviAudio.owner == .music else { return }; self?.previous() }; return .success }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
-            if let e = e as? MPChangePlaybackPositionCommandEvent { Task { @MainActor in self?.seek(e.positionTime) } }
+            if let e = e as? MPChangePlaybackPositionCommandEvent { Task { @MainActor in guard AviAudio.owner == .music else { return }; self?.seek(e.positionTime) } }
             return .success
         }
     }
