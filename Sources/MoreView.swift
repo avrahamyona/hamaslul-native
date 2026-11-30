@@ -29,6 +29,7 @@ struct MoreView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                ExtrasCard()
                 Card {
                     SectionTitle(text: "השבוע")
                     ForEach(weekDays, id: \.self) { d in
