@@ -11,8 +11,10 @@ struct AviRoot: View {
     var body: some View {
         TabView(selection: $tab) {
             AviHome(onExit: onExit).tabItem { Label("בית", systemImage: "house.fill") }.tag(0)
-            AviSearchB().tabItem { Label("חיפוש", systemImage: "magnifyingglass") }.tag(1)
-            AviLibraryView().tabItem { Label("ספריה", systemImage: "music.note.list") }.tag(2)
+            AviBrowse().tabItem { Label("חדש", systemImage: "square.grid.2x2.fill") }.tag(1)
+            AviRadio().tabItem { Label("רדיו", systemImage: "dot.radiowaves.left.and.right") }.tag(2)
+            AviLibraryView().tabItem { Label("ספריה", systemImage: "music.note.list") }.tag(3)
+            AviSearchB().tabItem { Label("חיפוש", systemImage: "magnifyingglass") }.tag(4)
         }
         .tint(aviRed)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -43,6 +45,8 @@ struct TrackRow: View {
     @EnvironmentObject var m: AviModel
     let t: AviTrack
     let list: [AviTrack]
+    @State private var newPL = false
+    @State private var plName = ""
     var body: some View {
         Button { m.play(t, in: list.count > 1 ? list : nil) } label: {
             HStack(spacing: 12) {
@@ -55,11 +59,26 @@ struct TrackRow: View {
                 Menu {
                     Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהאהובים" : "אהבתי", systemImage: m.isLiked(t) ? "heart.slash" : "heart") }
                     Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
+                    Menu {
+                        ForEach(m.lib.playlists) { p in
+                            Button(p.name) { m.add(t, toPlaylist: p.id) }
+                        }
+                        Button { newPL = true } label: { Label("פלייליסט חדש", systemImage: "plus") }
+                    } label: { Label("הוסף לפלייליסט", systemImage: "music.note.list") }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 32, height: 32) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .alert("פלייליסט חדש", isPresented: $newPL) {
+            TextField("שם", text: $plName)
+            Button("צור והוסף") {
+                let n = plName.trimmingCharacters(in: .whitespaces)
+                if !n.isEmpty { m.add(t, toPlaylist: m.createPlaylist(n)) }
+                plName = ""
+            }
+            Button("ביטול", role: .cancel) { plName = "" }
+        }
     }
 }
 
@@ -132,51 +151,160 @@ struct AviHome: View {
     }
 }
 
-struct AviSearch: View {
-    @EnvironmentObject var m: AviModel
-    @State private var q = ""
-    @State private var results: [AviTrack] = []
-    @State private var busy = false
-    @State private var searched = false
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if busy { ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden) }
-                if searched && !busy && results.isEmpty { Text("לא נמצאו תוצאות").foregroundStyle(.secondary) }
-                ForEach(results) { t in TrackRow(t: t, list: [t]) }
-            }
-            .listStyle(.plain)
-            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: m.current == nil ? 0 : 64) }
-            .navigationTitle("חיפוש")
-            .searchable(text: $q, prompt: "שירים, אמנים")
-            .onSubmit(of: .search) {
-                let s = q.trimmingCharacters(in: .whitespaces)
-                guard !s.isEmpty else { return }
-                busy = true; searched = true
-                Task { results = await AviAPI.search(s); busy = false }
-            }
-        }
-    }
-}
-
 struct AviLibraryView: View {
     @EnvironmentObject var m: AviModel
     @State private var seg = 0
+    @State private var newPL = false
+    @State private var plName = ""
     var body: some View {
         NavigationStack {
             VStack {
-                Picker("", selection: $seg) { Text("אהובים").tag(0); Text("היסטוריה").tag(1) }
+                Picker("", selection: $seg) { Text("פלייליסטים").tag(0); Text("אהובים").tag(1); Text("היסטוריה").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 16)
-                let items = seg == 0 ? m.lib.liked : m.lib.history
                 List {
-                    if items.isEmpty { Text(seg == 0 ? "עוד אין שירים אהובים" : "עוד אין היסטוריה").foregroundStyle(.secondary) }
-                    ForEach(items) { t in TrackRow(t: t, list: [t]) }
+                    if seg == 0 {
+                        ForEach(m.lib.playlists) { p in
+                            NavigationLink(value: p.id) {
+                                HStack { Image(systemName: "music.note.list").foregroundStyle(aviRed)
+                                    VStack(alignment: .leading) { Text(p.name); Text("\(p.tracks.count) שירים").font(.caption).foregroundStyle(.secondary) } }
+                            }
+                        }
+                        .onDelete { idx in idx.map { m.lib.playlists[$0].id }.forEach { m.deletePlaylist($0) } }
+                        if m.lib.playlists.isEmpty { Text("עוד אין פלייליסטים").foregroundStyle(.secondary) }
+                    } else {
+                        let items = seg == 1 ? m.lib.liked : m.lib.history
+                        if items.isEmpty { Text(seg == 1 ? "עוד אין שירים אהובים" : "עוד אין היסטוריה").foregroundStyle(.secondary) }
+                        ForEach(items) { t in TrackRow(t: t, list: [t]) }
+                    }
                 }
                 .listStyle(.plain)
                 .safeAreaInset(edge: .bottom) { Color.clear.frame(height: m.current == nil ? 0 : 64) }
             }
             .navigationTitle("ספריה")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { newPL = true } label: { Image(systemName: "plus") }.tint(aviRed) } }
+            .alert("פלייליסט חדש", isPresented: $newPL) {
+                TextField("שם", text: $plName)
+                Button("צור") { let n = plName.trimmingCharacters(in: .whitespaces); if !n.isEmpty { m.createPlaylist(n) }; plName = "" }
+                Button("ביטול", role: .cancel) { plName = "" }
+            }
+            .navigationDestination(for: Int.self) { PlaylistView(id: $0) }
+            .aviDestinations()
+        }
+    }
+}
+
+struct PlaylistView: View {
+    @EnvironmentObject var m: AviModel
+    let id: Int
+    var body: some View {
+        let p = m.lib.playlists.first { $0.id == id }
+        List {
+            if let p {
+                if let f = p.tracks.first {
+                    HStack(spacing: 12) {
+                        Button { m.play(f, in: p.tracks) } label: { Label("נגן", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(.white).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                        Button { let s = p.tracks.shuffled(); m.play(s[0], in: s) } label: { Label("ערבב", systemImage: "shuffle").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(aviRed).background(aviRed.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                    }.buttonStyle(.plain).listRowSeparator(.hidden)
+                }
+                ForEach(p.tracks) { t in TrackRow(t: t, list: p.tracks) }
+                    .onDelete { idx in idx.map { p.tracks[$0] }.forEach { m.remove($0, fromPlaylist: id) } }
+                if p.tracks.isEmpty { Text("הפלייליסט ריק. הוסף שירים מתפריט ⋯ בכל שיר.").foregroundStyle(.secondary) }
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle(p?.name ?? "")
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: m.current == nil ? 0 : 64) }
+    }
+}
+
+// "חדש": genre tiles, each opens a 30-song list for that style.
+struct AviBrowse: View {
+    @EnvironmentObject var m: AviModel
+    static let tiles: [(String, String)] = [
+        ("מוזיקה ים תיכונית", "מוזיקה פופ ים תיכונית"), ("מוזיקה ערבית", "מוזיקה ערבית אמיתית"),
+        ("מוזיקה יהודית", "מוזיקה יהודית"), ("שירי שבת", "שירי שבת"), ("מוזיקה עברית", "מוזיקה עברית להיטים"),
+        ("חסידי", "ניגוני חסידות"), ("פיוטים", "פיוטים ובקשות"), ("רגוע", "שירים רגועים"),
+        ("אנרגטי", "שירים אנרגטיים"), ("נוסטלגיה", "להיטי שנות ה-90 עברית"), ("ריצה ואימון", "שירי ריצה ואימון"), ("לימודים", "מוזיקה ללימודים")]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    ForEach(Array(Self.tiles.enumerated()), id: \.offset) { i, tile in
+                        NavigationLink(value: GenreRef(title: tile.0, query: tile.1)) {
+                            Text(tile.0).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 90)
+                                .background(LinearGradient(colors: [AviBrowse.hue(i), AviBrowse.hue(i).opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(16).padding(.bottom, 90)
+            }
+            .navigationTitle("חדש")
+            .navigationDestination(for: GenreRef.self) { GenreView(ref: $0) }
+            .aviDestinations()
+        }
+    }
+    static func hue(_ i: Int) -> Color {
+        [Color(hex: 0xFA2D48), Color(hex: 0xE0662B), Color(hex: 0x8E44AD), Color(hex: 0x2C7BE5), Color(hex: 0x16A085),
+         Color(hex: 0xC0392B), Color(hex: 0x34495E), Color(hex: 0x27AE60), Color(hex: 0xF39C12), Color(hex: 0x7F8C8D),
+         Color(hex: 0xD35400), Color(hex: 0x2980B9)][i % 12]
+    }
+}
+struct GenreRef: Hashable { let title: String; let query: String }
+struct GenreView: View {
+    @EnvironmentObject var m: AviModel
+    let ref: GenreRef
+    @State private var songs: [AviTrack] = []
+    @State private var busy = true
+    var body: some View {
+        List {
+            if busy { ProgressView().frame(maxWidth: .infinity) }
+            if let f = songs.first {
+                Button { m.play(f, in: songs) } label: { Label("נגן הכל", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(.white).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                    .buttonStyle(.plain).listRowSeparator(.hidden)
+            }
+            ForEach(songs) { t in TrackRow(t: t, list: songs) }
+        }
+        .listStyle(.plain).navigationTitle(ref.title)
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: m.current == nil ? 0 : 64) }
+        .task {
+            // 30 songs, many singers (no cap per artist), no covers/karaoke
+            let r = await AviAPI.search(ref.query)
+            let bad = ["karaoke", "קריוקי", "instrumental", "cover", "קאבר"]
+            songs = Array(r.filter { t in t.dur > 90 && t.dur < 600 && !bad.contains { t.title.lowercased().contains($0) } }.prefix(30))
+            busy = false
+        }
+    }
+}
+
+// "רדיו": stations seeded from what he listened to; each plays the seed, then similar songs.
+struct AviRadio: View {
+    @EnvironmentObject var m: AviModel
+    var seeds: [AviTrack] {
+        var seen = Set<String>(); var out: [AviTrack] = []
+        for t in m.lib.liked + m.lib.history where seen.insert(AviAPI.norm(t.artist)).inserted { out.append(t) }
+        return Array(out.prefix(12))
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if seeds.isEmpty {
+                    Text("הרדיו נבנה מהשירים שאתה מאזין להם. נגן כמה שירים ותחנות יופיעו כאן.")
+                        .foregroundStyle(.secondary).padding(24)
+                }
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                    ForEach(seeds) { t in
+                        Button { m.station(from: t) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Art(t: t, size: 150)
+                                Text("תחנת \(t.artist)").font(.subheadline.bold()).lineLimit(1)
+                                Text("על בסיס \(t.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(16).padding(.bottom, 90)
+            }
+            .navigationTitle("רדיו")
         }
     }
 }
@@ -251,8 +379,16 @@ struct FullPlayer: View {
                     }
                     Button { m.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
                 }.foregroundStyle(.primary)
-                HStack(spacing: 26) { Spacer(); Button { showLyrics = true } label: { Image(systemName: "quote.bubble").font(.title3) }; Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3) } }.padding(.horizontal, 28)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 26) {
+                    Menu {
+                        ForEach([15, 30, 60], id: \.self) { mins in Button("\(mins) דקות") { m.setSleep(minutes: mins) } }
+                        if m.sleepAt != nil { Button("בטל טיימר", role: .destructive) { m.setSleep(minutes: nil) } }
+                    } label: { Image(systemName: m.sleepAt == nil ? "moon" : "moon.fill").font(.title3) }
+                    Spacer()
+                    Button { showLyrics = true } label: { Image(systemName: "quote.bubble").font(.title3) }
+                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3) }
+                }
+                .padding(.horizontal, 28).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
             }
         }
