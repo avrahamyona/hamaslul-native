@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.4.0",
+          "date": "2026-11-30T18:43:19Z",
+          "size": 662407,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.4.0/hamaslul-sheli-native.ipa",
+          "localizedDescription": "New palette (charcoal, orange, white) and new daily-life screens",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.6",
           "date": "2026-11-29T16:05:19Z",
           "size": 442367,
