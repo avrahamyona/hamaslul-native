@@ -139,19 +139,28 @@ final class AviModel: ObservableObject {
     // attempt 0: on-device extraction (the phone's own IP is not bot-blocked); 1: worker; 2: device again; 3: worker.
     private func load(_ t: AviTrack) {
         if let o = endObs { NotificationCenter.default.removeObserver(o) }
-        let useDevice = retries % 2 == 0
+        let useDevice = retries % 2 == 1  // first try: the two workers (as the site); retry: the phone itself first
         Task { [weak self] in
             guard let self else { return }
             var asset: AVURLAsset
+            self.loader = nil
+            var chosen: AVURLAsset?
             if useDevice, let f = await YTExtract.resolve(t.id) {
                 let l = YTLoader(f)
                 self.loader = l
-                asset = AVURLAsset(url: URL(string: "avitube://stream.mp4")!)
-                asset.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
-            } else {
-                self.loader = nil
-                asset = AVURLAsset(url: AviAPI.audioURL(t.id))
+                let a = AVURLAsset(url: URL(string: "avitube://stream.mp4")!)
+                a.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
+                chosen = a
             }
+            if chosen == nil, let w = await AviWorkers.pick(t.id) { chosen = AVURLAsset(url: w) }
+            if chosen == nil, !useDevice, let f = await YTExtract.resolve(t.id) {
+                let l = YTLoader(f)
+                self.loader = l
+                let a = AVURLAsset(url: URL(string: "avitube://stream.mp4")!)
+                a.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
+                chosen = a
+            }
+            asset = chosen ?? AVURLAsset(url: AviAPI.audioURL(t.id))
             guard self.current?.id == t.id else { return }
             let item = AVPlayerItem(asset: asset)
             self.player.replaceCurrentItem(with: item)
@@ -174,7 +183,7 @@ final class AviModel: ObservableObject {
         guard current?.id == t.id else { return }
         if retries < 3 {
             retries += 1
-            message = "מחפש הקלטה אחרת"
+            message = "טוען שיר, זה יכול לקחת כמה שניות"
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); if self.current?.id == t.id { self.load(t) } }
         } else {
             loading = false; isPlaying = false
