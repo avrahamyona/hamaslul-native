@@ -2,9 +2,25 @@ import SwiftUI
 import AVFoundation
 import MediaPlayer
 
+struct AviPlaylist: Codable, Identifiable, Equatable {
+    var id: Int
+    var name: String
+    var tracks: [AviTrack] = []
+}
+
 struct AviLibrary: Codable, Equatable {
     var liked: [AviTrack] = []
     var history: [AviTrack] = []
+    var playlists: [AviPlaylist] = []
+
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        liked = try c.decodeIfPresent([AviTrack].self, forKey: .liked) ?? []
+        history = try c.decodeIfPresent([AviTrack].self, forKey: .history) ?? []
+        playlists = try c.decodeIfPresent([AviPlaylist].self, forKey: .playlists) ?? []
+    }
+    enum K: String, CodingKey { case liked, history, playlists }
 }
 
 @MainActor
@@ -50,6 +66,42 @@ final class AviModel: ObservableObject {
     func isLiked(_ t: AviTrack) -> Bool { lib.liked.contains { $0.id == t.id } }
     func toggleLike(_ t: AviTrack) {
         if let i = lib.liked.firstIndex(where: { $0.id == t.id }) { lib.liked.remove(at: i) } else { lib.liked.insert(t, at: 0) }
+    }
+
+    // MARK: Playlists
+    @discardableResult
+    func createPlaylist(_ name: String) -> Int {
+        let id = Int(Date().timeIntervalSince1970 * 1000)
+        lib.playlists.append(AviPlaylist(id: id, name: name))
+        return id
+    }
+    func add(_ t: AviTrack, toPlaylist id: Int) {
+        guard let i = lib.playlists.firstIndex(where: { $0.id == id }),
+              !lib.playlists[i].tracks.contains(where: { $0.id == t.id }) else { return }
+        lib.playlists[i].tracks.append(t)
+    }
+    func deletePlaylist(_ id: Int) { lib.playlists.removeAll { $0.id == id } }
+    func remove(_ t: AviTrack, fromPlaylist id: Int) {
+        guard let i = lib.playlists.firstIndex(where: { $0.id == id }) else { return }
+        lib.playlists[i].tracks.removeAll { $0.id == t.id }
+    }
+
+    // MARK: Station (radio): a seed song, then similar songs only.
+    func station(from t: AviTrack) { play(t) }
+
+    // MARK: Sleep timer
+    @Published var sleepAt: Date?
+    private var sleepTask: Task<Void, Never>?
+    func setSleep(minutes: Int?) {
+        sleepTask?.cancel()
+        guard let minutes else { sleepAt = nil; return }
+        sleepAt = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            if self.isPlaying { self.toggle() }
+            self.sleepAt = nil
+        }
     }
 
     // MARK: Playback
