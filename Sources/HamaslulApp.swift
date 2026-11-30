@@ -6,7 +6,7 @@ struct HamaslulSheliApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            LauncherView()
                 .environmentObject(store)
                 .environment(\.layoutDirection, .rightToLeft)
                 .preferredColorScheme(.light)
