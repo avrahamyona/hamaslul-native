@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.1",
+          "date": "2026-11-30T22:50:49Z",
+          "size": 1031719,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.1/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Playback fix: the phone fetches the audio stream itself, retries the same song",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.0",
           "date": "2026-11-30T22:20:20Z",
           "size": 1008481,
