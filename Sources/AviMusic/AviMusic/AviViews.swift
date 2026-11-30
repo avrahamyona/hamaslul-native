@@ -15,6 +15,7 @@ struct AviRoot: View {
             AviRadio().tabItem { Label("רדיו", systemImage: "dot.radiowaves.left.and.right") }.tag(2)
             AviLibraryView().tabItem { Label("ספריה", systemImage: "music.note.list") }.tag(3)
             AviSearchB().tabItem { Label("חיפוש", systemImage: "magnifyingglass") }.tag(4)
+            PodcastsTab().tabItem { Label("פודקאסטים", systemImage: "mic.fill") }.tag(5)
         }
         .tint(aviRed)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -59,6 +60,8 @@ struct TrackRow: View {
                 Menu {
                     Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהאהובים" : "אהבתי", systemImage: m.isLiked(t) ? "heart.slash" : "heart") }
                     Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
+                    Button { m.addToEnd(t) } label: { Label("הוסף לסוף התור", systemImage: "text.badge.plus") }
+                    ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(t.id)")!, subject: Text(t.title), message: Text("\(t.title) · \(t.artist)")) { Label("שתף", systemImage: "square.and.arrow.up") }
                     Menu {
                         ForEach(m.lib.playlists) { p in
                             Button(p.name) { m.add(t, toPlaylist: p.id) }
@@ -161,6 +164,7 @@ struct AviLibraryView: View {
             VStack {
                 Picker("", selection: $seg) { Text("פלייליסטים").tag(0); Text("אהובים").tag(1); Text("היסטוריה").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 16)
+                    .toolbar { ToolbarItem(placement: .navigationBarLeading) { NavigationLink { StatsView() } label: { Image(systemName: "chart.bar.fill") } } }
                 List {
                     if seg == 0 {
                         ForEach(m.lib.playlists) { p in
