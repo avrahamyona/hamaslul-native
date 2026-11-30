@@ -135,22 +135,39 @@ final class AviModel: ObservableObject {
         load(t)
         updateNowPlaying(t)
     }
+    private var loader: YTLoader?
+    // attempt 0: on-device extraction (the phone's own IP is not bot-blocked); 1: worker; 2: device again; 3: worker.
     private func load(_ t: AviTrack) {
         if let o = endObs { NotificationCenter.default.removeObserver(o) }
-        let item = AVPlayerItem(url: AviAPI.audioURL(t.id))
-        player.replaceCurrentItem(with: item)
-        endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.next() }
-        }
-        statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if it.status == .readyToPlay { self.loading = false }
-                if it.status == .failed { self.failed(t) }
+        let useDevice = retries % 2 == 0
+        Task { [weak self] in
+            guard let self else { return }
+            var asset: AVURLAsset
+            if useDevice, let f = await YTExtract.resolve(t.id) {
+                let l = YTLoader(f)
+                self.loader = l
+                asset = AVURLAsset(url: URL(string: "avitube://stream.mp4")!)
+                asset.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
+            } else {
+                self.loader = nil
+                asset = AVURLAsset(url: AviAPI.audioURL(t.id))
             }
+            guard self.current?.id == t.id else { return }
+            let item = AVPlayerItem(asset: asset)
+            self.player.replaceCurrentItem(with: item)
+            self.endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.next() }
+            }
+            self.statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if it.status == .readyToPlay { self.loading = false; self.message = nil }
+                    if it.status == .failed { self.failed(t) }
+                }
+            }
+            self.player.play()
+            self.isPlaying = true
         }
-        player.play()
-        isPlaying = true
     }
     // A song that won't play is never swapped for another song: retry the same one, then say so.
     private func failed(_ t: AviTrack) {
