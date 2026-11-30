@@ -5,7 +5,7 @@ let aviRed = Color(hex: 0xFA2D48)
 struct AviRoot: View {
     @EnvironmentObject var m: AviModel
     var onExit: () -> Void
-    @State private var tab = 0
+    @State private var tab = UserDefaults.standard.integer(forKey: "aviTab") // aviTab key exists only in CI screenshot runs
     @State private var showFull = false
 
     var body: some View {
