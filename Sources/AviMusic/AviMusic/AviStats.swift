@@ -73,6 +73,7 @@ final class AviStats: ObservableObject {
         ud.set(days, forKey: "avi.stats.days")
         ud.set(artists, forKey: "avi.stats.artists")
         if let data = try? JSONEncoder().encode(songs) { ud.set(data, forKey: "avi.stats.songs") }
+        AviAutoStar.shared.check()      // G47: artist above 1 hour cumulative gets starred once
     }
     func seconds(lastDays n: Int) -> Double {
         (0..<n).reduce(0) { acc, i in
