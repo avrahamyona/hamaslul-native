@@ -5,25 +5,36 @@ import SwiftUI
 // Changes vs G30/G38: art 88% width with 8pt radius, "..." and star plain (no circles), thin 3pt progress bar, three bottom icons
 // (lyrics, route with device name, queue), sleep timer moved into the "..." menu. Playback code untouched. Uncompiled.
 
-private struct AviThinBar: View {
+// G60: Apple-style bar (OBSERVED in ab8bfd06): thin translucent capsule, no thumb; while touched it grows ~2.6x and the fill turns pure white.
+// Touch is relative: dragging moves from the current position, a plain tap does not seek. Heights are ESTIMATES (idle 5pt, touched 13pt).
+struct AviThinBar: View {
     var value: Double                 // 0...1
     var fill: Color
     var track: Color
     var onScrub: (Double) -> Void
     var onCommit: (Double) -> Void
+    var isDragging: Binding<Bool>? = nil
     @State private var dragging = false
+    @State private var start: Double? = nil
     var body: some View {
         GeometryReader { g in
+            let h: CGFloat = dragging ? 13 : 5
             ZStack(alignment: .leading) {
-                Capsule().fill(track).frame(height: dragging ? 8 : 4)
-                Capsule().fill(fill).frame(width: max(0, min(1, value)) * g.size.width, height: dragging ? 8 : 4)
+                Capsule().fill(track).frame(height: h)
+                Capsule().fill(fill.opacity(dragging ? 1 : 0.75)).frame(width: max(0, min(1, value)) * g.size.width, height: h)
             }
             .frame(maxHeight: .infinity).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in dragging = true; onScrub(max(0, min(1, v.location.x / g.size.width))) }
-                .onEnded { v in dragging = false; onCommit(max(0, min(1, v.location.x / g.size.width))) })
-            .animation(.easeOut(duration: 0.15), value: dragging)
-        }.frame(height: 22)
+                .onChanged { v in
+                    if start == nil { start = value; dragging = true; isDragging?.wrappedValue = true }
+                    if abs(v.translation.width) > 2 { onScrub(max(0, min(1, (start ?? value) + v.translation.width / max(g.size.width, 1)))) }
+                }
+                .onEnded { v in
+                    if abs(v.translation.width) > 2 { onCommit(max(0, min(1, (start ?? value) + v.translation.width / max(g.size.width, 1)))) }
+                    start = nil; dragging = false; isDragging?.wrappedValue = false
+                })
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: dragging)
+        }.frame(height: 30)
     }
 }
 
@@ -41,10 +52,12 @@ struct FullPlayer: View {
     @Environment(\.dismiss) private var dismissPlayer
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
-    private var dark: Bool { scheme == .dark }
-    private var fg: Color { dark ? .white : Color(white: 0.11) }
-    private var sub: Color { dark ? Color.white.opacity(0.65) : Color.black.opacity(0.55) }
-    private var track: Color { dark ? Color.white.opacity(0.25) : Color.black.opacity(0.15) }
+    // G60: the player is always dark with white text (user 23:54); the cover blur gets a dark overlay so white stays readable on light covers.
+    private var dark: Bool { true }
+    private var fg: Color { .white }
+    private var sub: Color { Color.white.opacity(0.68) }
+    private var track: Color { Color.white.opacity(0.28) }
+    @State private var barDown = false
     private var wash: LinearGradient {
         let top = dark ? tint.color.opacity(0.75) : tint.color.opacity(0.28)
         let bottom: Color = dark ? Color(red: 0.07, green: 0.05, blue: 0.05) : Color(red: 0.99, green: 0.95, blue: 0.93)
@@ -90,7 +103,7 @@ struct FullPlayer: View {
                         }
                         AviSongMenu(t: t, showExtras: true, onLyrics: { showLyrics = true }) {
                             Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(fg)
-                                .frame(width: 30, height: 30).overlay(Circle().stroke(fg, lineWidth: 1.8))   // G57 ring (v4)
+                                .frame(width: 30, height: 30).overlay(Circle().stroke(Color.white, lineWidth: 1.8))   // G57 ring (v4)
                         }
                     }.padding(.horizontal, geo.size.width * 0.062)
                     .overlay(alignment: .topLeading) {     // opens UPWARD above the title row, never over the transport controls (user 19:43)
@@ -110,15 +123,15 @@ struct FullPlayer: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)))
                         }
                     }
-                    if let msg = m.message { Text(msg).font(.callout).foregroundStyle(aviRed).padding(.horizontal, 28).padding(.top, 4) }
+                    if let msg = m.message, !msg.hasPrefix("טוען") { Text(msg).font(.callout).foregroundStyle(aviRed).padding(.horizontal, 28).padding(.top, 4) }
 
                     Spacer().frame(height: 30 * s)
                     VStack(spacing: 4) {
                         AviThinBar(value: (scrub ?? m.position) / max(m.duration, 1), fill: fg, track: track,
                                    onScrub: { scrub = $0 * max(m.duration, 1) },
-                                   onCommit: { m.seek($0 * max(m.duration, 1)); scrub = nil })
-                        HStack { Text(fmt(scrub ?? m.position)); Spacer(); Text("הרטט האינטראקטיבי אינו זמין").environment(\.layoutDirection, .rightToLeft); Spacer(); Text("-" + fmt(max(0, m.duration - (scrub ?? m.position)))) }
-                            .font(.system(size: 11, weight: .medium)).foregroundStyle(sub)
+                                   onCommit: { m.seek($0 * max(m.duration, 1)); scrub = nil }, isDragging: $barDown)
+                        HStack { Text(fmt(scrub ?? m.position)); Spacer(); Spacer(); Text("-" + fmt(max(0, m.duration - (scrub ?? m.position)))) }
+                            .font(.system(size: 12, weight: barDown ? .bold : .medium)).foregroundStyle(barDown ? Color.white : sub)
                     }.padding(.horizontal, geo.size.width * 0.062).environment(\.layoutDirection, .leftToRight)
 
                     Spacer().frame(height: 30 * s)
@@ -144,7 +157,7 @@ struct FullPlayer: View {
                             if !route.name.isEmpty { Text(route.name).font(.system(size: 11)).lineLimit(1) }
                         }.frame(maxWidth: .infinity)
                         Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.system(size: 20)).frame(maxWidth: .infinity) }
-                    }.padding(.horizontal, geo.size.width * 0.06).foregroundStyle(sub).environment(\.layoutDirection, .leftToRight)
+                    }.padding(.horizontal, geo.size.width * 0.06).foregroundStyle(Color.white).environment(\.layoutDirection, .leftToRight)   // G60: white
                     Spacer(minLength: 8)
                 }
             }.frame(maxWidth: .infinity)
@@ -164,12 +177,14 @@ struct FullPlayer: View {
                         switch ph { case .success(let i): i.resizable().aspectRatio(contentMode: .fill).scaleEffect(1.7).blur(radius: 60).saturation(1.25); default: Color.clear }
                     }
                 }.clipped()
-                (dark ? Color.black.opacity(0.35) : Color.white.opacity(0.3))
+                Color.black.opacity(0.40)
+                LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .center, endPoint: .bottom)
             }.ignoresSafeArea()
         }
         .onAppear { if let t = m.current { tint.load(t) } }
         .onChange(of: m.current?.id) { _ in if let t = m.current { withAnimation(.easeInOut(duration: 0.3)) { tint.load(t) } } }
         .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.colorScheme, .dark)   // G60: always dark, white text
         .sheet(isPresented: $showQueue) { QueueView().presentationDragIndicator(.visible) }
         .sheet(isPresented: $showLyrics) { LyricsView().presentationDragIndicator(.visible) }
         .sheet(item: $dest) { AviDestSheet(d: $0) }
