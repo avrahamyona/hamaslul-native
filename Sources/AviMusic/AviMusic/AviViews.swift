@@ -10,21 +10,23 @@ struct AviRoot: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            AviHome(onExit: onExit).tabItem { Label("בית", systemImage: "house.fill") }.tag(0)
-            AviBrowse().tabItem { Label("חדש", systemImage: "square.grid.2x2.fill") }.tag(1)
-            PodcastsTab().tabItem { Label("פודקאסטים", systemImage: "mic.fill") }.tag(2)
-            AviLibraryView().tabItem { Label("ספריה", systemImage: "music.note.list") }.tag(3)
-            AviSearchB().tabItem { Label("חיפוש", systemImage: "magnifyingglass") }.tag(4)
+            AviHome(onExit: onExit).toolbar(.hidden, for: .tabBar).tag(0)
+            AviBrowse().toolbar(.hidden, for: .tabBar).tag(1)
+            PodcastsTab().toolbar(.hidden, for: .tabBar).tag(2)
+            AviLibraryView().toolbar(.hidden, for: .tabBar).tag(3)
+            AviSearchB().toolbar(.hidden, for: .tabBar).tag(4)
         }
         .tint(aviRed)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if m.current != nil { MiniPlayer { showFull = true }.padding(.bottom, 49) }
+            VStack(spacing: 8) {
+                if m.current != nil { MiniPlayer { showFull = true } }
+                AviFloatingTabBar(tab: $tab)
+            }
         }
         .sheet(isPresented: $showFull) { FullPlayer() }
-        .overlay(alignment: .bottom) { AviToast().padding(.bottom, 130).allowsHitTesting(false) }
+        .overlay(alignment: .bottom) { AviToast().padding(.bottom, 190).allowsHitTesting(false) }
         .animation(.easeInOut(duration: 0.2), value: m.toast)
         .environment(\.layoutDirection, .rightToLeft)
-        .preferredColorScheme(.light)
     }
 }
 
@@ -456,9 +458,10 @@ struct MiniPlayer: View {
                 Button { m.next() } label: { Image(systemName: "forward.fill").font(.title3) }
             }
             .foregroundStyle(.primary).padding(.horizontal, 14).padding(.vertical, 8)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 16)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1))
+            .padding(.horizontal, 20)
         }
     }
 }
