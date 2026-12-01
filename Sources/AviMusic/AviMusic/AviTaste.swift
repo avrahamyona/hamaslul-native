@@ -15,7 +15,14 @@ import Foundation
         for (_, months) in AviStats.shared.artists { for (a, s) in months { w[a, default: 0] += s } }
         for a in AviStarStore.shared.artists { w[a.name, default: 0] += starredArtistBonus }
         for t in liked where !t.artist.isEmpty { w[t.artist, default: 0] += starredSongBonus }
+        for k in Array(w.keys) where muted.contains(AviAPI.norm(k)) { w[k] = nil }   // P5 "פחות הצעות"
         return w
+    }
+
+    // P5: artists he asked to see less of (UserDefaults; leaves the taste weights, not playback).
+    static var muted: Set<String> { Set(UserDefaults.standard.stringArray(forKey: "avi.mutedArtists") ?? []) }
+    static func mute(_ artist: String) {
+        var s = muted; s.insert(AviAPI.norm(artist)); UserDefaults.standard.set(Array(s), forKey: "avi.mutedArtists")
     }
 
     static func topArtists(liked: [AviTrack]) -> [String] {
