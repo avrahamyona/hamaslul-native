@@ -49,6 +49,7 @@ struct FullPlayer: View {
     @State private var scrub: Double? = nil
     @State private var dest: AviDest? = nil
     @State private var artistPop = UserDefaults.standard.string(forKey: "aviShot") == "playerpop"   // CI screenshot only
+    @State private var albumSub: String? = nil
     @Environment(\.dismiss) private var dismissPlayer
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
@@ -108,18 +109,41 @@ struct FullPlayer: View {
                     }.padding(.horizontal, geo.size.width * 0.062)
                     .overlay(alignment: .topLeading) {     // opens UPWARD above the title row, never over the transport controls (user 19:43)
                         if artistPop, let t = m.current {
-                            VStack(spacing: 0) {
+                            // G60 (OBSERVED in Apple frame 1d43f7ad ~9.4 s): glass card ~249x139pt, radius ~30, two rows, no divider; icon on the right, title 17pt white,
+                            // subtitle 13pt translucent (album row "Single - <name>", artist row = artist name). Still opens upward (user 22:43).
+                            VStack(spacing: 14) {
                                 Button { artistPop = false; Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: {
-                                    Label("מעבר לאלבום", systemImage: "square.stack").frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                                }
-                                Divider()
+                                    HStack(spacing: 14) {
+                                        Image(systemName: "square.stack").font(.system(size: 22)).frame(width: 30)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("מעבר לאלבום").font(.system(size: 17))
+                                            Text(albumSub ?? " ").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain)
                                 Button { artistPop = false; Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: {
-                                    Label("מעבר לאומן", systemImage: "music.mic").frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                                    HStack(spacing: 14) {
+                                        Image(systemName: "music.mic").font(.system(size: 22)).frame(width: 30)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("מעבר לאומן").font(.system(size: 17))
+                                            Text(t.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 20).padding(.vertical, 18)
+                            .foregroundStyle(Color.white).frame(width: 249)
+                            .aviGlass(cornerRadius: 30)
+                            .offset(x: geo.size.width * 0.062, y: -145)
+                            .task(id: t.id) {   // album name + type for the subtitle
+                                albumSub = nil
+                                if let a = await AviNav.album(for: t) {
+                                    let k = a.kind.lowercased()
+                                    albumSub = (k == "single" ? "Single - " : (k == "ep" ? "EP - " : "")) + a.title
                                 }
                             }
-                            .foregroundStyle(fg).frame(width: 220)
-                            .aviGlass(cornerRadius: 16)   // G57 liquid glass
-                            .offset(x: geo.size.width * 0.062, y: -104)
                             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)))
                         }
                     }
