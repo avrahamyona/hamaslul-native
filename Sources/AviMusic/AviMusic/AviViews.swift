@@ -463,74 +463,6 @@ struct MiniPlayer: View {
     }
 }
 
-struct FullPlayer: View {
-    @EnvironmentObject var m: AviModel
-    @State private var showQueue = false
-    @State private var showLyrics = false
-    @State private var scrub: Double? = nil
-    @State private var dest: AviDest? = nil
-
-    private func fmt(_ s: Double) -> String {
-        let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60)
-    }
-    var body: some View {
-        VStack(spacing: 20) {
-            Capsule().fill(Color.gray.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 8)
-            if let t = m.current {
-                Spacer(minLength: 0)
-                Art(t: t, size: 300).shadow(radius: 16, y: 8).scaleEffect(m.isPlaying ? 1 : 0.88)
-                    .animation(.spring(response: 0.4), value: m.isPlaying)
-                Spacer(minLength: 0)
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(t.title).font(.system(size: 22, weight: .bold)).lineLimit(2)
-                        Text(t.artist).font(.system(size: 18)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                    Button { m.toggleLike(t) } label: {
-                        Image(systemName: m.isLiked(t) ? "heart.fill" : "heart").font(.title2).foregroundStyle(aviRed)
-                    }
-                }.padding(.horizontal, 28)
-                if let msg = m.message { Text(msg).font(.callout).foregroundStyle(aviRed).padding(.horizontal, 28) }
-                VStack(spacing: 4) {
-                    Slider(value: Binding(get: { scrub ?? m.position }, set: { scrub = $0 }),
-                           in: 0...max(m.duration, 1)) { editing in
-                        if !editing, let s = scrub { m.seek(s); scrub = nil }
-                    }.tint(.gray)
-                    HStack { Text(fmt(scrub ?? m.position)); Spacer(); Text(fmt(m.duration)) }
-                        .font(.caption).foregroundStyle(.secondary)
-                }.padding(.horizontal, 28).environment(\.layoutDirection, .leftToRight)
-                HStack(spacing: 44) {
-                    AviHoldSeek(direction: -1, image: "backward.fill")   // seek-hold.js: tap = previous song, hold = scrub back
-                    Button { m.toggle() } label: {
-                        Image(systemName: m.loading ? "ellipsis.circle" : (m.isPlaying ? "pause.fill" : "play.fill")).font(.system(size: 46))
-                    }
-                    AviHoldSeek(direction: 1, image: "forward.fill")     // seek-hold.js: tap = next song, hold = scrub forward
-                }.foregroundStyle(.primary)
-                HStack(spacing: 26) {
-                    Menu {
-                        ForEach([15, 30, 60], id: \.self) { mins in Button("\(mins) דקות") { m.setSleep(minutes: mins) } }
-                        if m.sleepAt != nil { Button("בטל טיימר", role: .destructive) { m.setSleep(minutes: nil) } }
-                    } label: { Image(systemName: m.sleepAt == nil ? "moon" : "moon.fill").font(.title3) }
-                    Spacer()
-                    Button { showLyrics = true } label: { Image(systemName: "quote.bubble").font(.title3) }
-                    Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3) }
-                    AviRoutePicker().frame(width: 28, height: 28)
-                    Menu {
-                        Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
-                        Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
-                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                }
-                .padding(.horizontal, 28).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-            }
-        }
-        .environment(\.layoutDirection, .rightToLeft)
-        .sheet(isPresented: $showQueue) { QueueView() }
-        .sheet(isPresented: $showLyrics) { LyricsView() }
-        .sheet(item: $dest) { AviDestSheet(d: $0) }
-    }
-}
 
 struct QueueView: View {
     @EnvironmentObject var m: AviModel
@@ -576,8 +508,8 @@ private extension Text {
         self.font(.subheadline.weight(.semibold))
             .foregroundStyle(active ? .white : .primary)
             .padding(.horizontal, 18).padding(.vertical, 10)
-            .background(active ? aviRed : Color(.secondarySystemBackground))
-            .clipShape(Capsule())
+            .background(active ? aviRed : Color(.tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
