@@ -51,18 +51,21 @@ struct AviHomeApple: View {
                         AviShelfHeader(title: "הושמעו לאחרונה").aviFadeIn()
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 14) {
-                                ForEach(m.lib.history.prefix(15)) { t in
+                                ForEach(m.lib.history.prefix(20)) { t in
                                     Button { m.play(t) } label: {
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Art(t: t, size: 170).frame(width: 170, height: 170).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                            Text(t.title).font(.system(size: 14)).lineLimit(1).frame(width: 170, alignment: .leading)
-                                            Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 170, alignment: .leading)
+                                            Art(t: t, size: 140).frame(width: 140, height: 140).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            Text(t.title).font(.system(size: 14)).lineLimit(1).frame(width: 140, alignment: .leading)
+                                            Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading)
                                         }
                                     }.buttonStyle(.aviPress)
                                 }
                             }.padding(.horizontal, 20).scrollTargetLayout()
                         }.scrollTargetBehavior(.viewAligned).aviFadeIn()
                     }
+                    AviFavArtistsRow()                                    // P3: אמנים מועדפים (moved up, as in the mock)
+                    AviByArtistRow()                                      // P3: שירים לפי אמנים
+                    AviByAlbumRow()                                       // P3: שירים לפי אלבומים
                     AviMoreLikeRow(slot: 0)                               // row 3: עוד כמו (hidden until he opens albums)
                     AviHomeShelves(row: .forYou)                          // row 4: פלייליסטים במיוחד עבורך
                     AviMoreLikeRow(slot: 1)                               // row 5: a second, different "עוד כמו"
@@ -70,7 +73,6 @@ struct AviHomeApple: View {
                     AviHomeShelves(row: .moods)                           // row 7: אווירה
                     AviNewItemsRow()                                      // row 8: חדש
                     AviFansRow(slot: 0)                                   // row 9: מעריצי X אוהבים גם
-                    AviFavArtistsRow()                                    // row 10: האמנים האהובים עליך
                     AviFansRow(slot: 1)                                   // row 11: a second one
                     AviReplayRow()                                        // row 12: הפעלה חוזרת (approximation)
                     AviMoreFromRow()                                      // row 13: עוד מהאמנים שלך
