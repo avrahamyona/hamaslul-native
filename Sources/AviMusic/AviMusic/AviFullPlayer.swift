@@ -37,7 +37,7 @@ struct FullPlayer: View {
     @State private var showLyrics = false
     @State private var scrub: Double? = nil
     @State private var dest: AviDest? = nil
-    @State private var artistPop = false
+    @State private var artistPop = UserDefaults.standard.string(forKey: "aviShot") == "playerpop"   // CI screenshot only
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
     private var dark: Bool { scheme == .dark }
