@@ -151,11 +151,12 @@ struct LyricsView: View {
                             ForEach(lines) { l in
                                 Text(l.text.isEmpty ? " " : l.text)
                                     .font(.system(size: 26, weight: .bold))
-                                    .foregroundStyle(synced ? (l.id == activeId ? Color.primary : Color.secondary.opacity(0.55)) : Color.primary)
+                                    .foregroundStyle(synced ? (l.id == activeId ? Color.primary : Color.secondary.opacity(0.4)) : Color.primary)
                                     .onTapGesture { if let t = l.time { m.seek(t) } }
                                     .id(l.id)
                             }
                         }.padding(24).padding(.bottom, 120)
+                        .animation(.easeInOut(duration: 0.3), value: activeId)
                     }
                     .onChange(of: activeId) { _, id in
                         if let id { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .center) } }
