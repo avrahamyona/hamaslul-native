@@ -144,6 +144,24 @@ final class AviModel: ObservableObject {
     func addToEnd(_ t: AviTrack) {
         if queue.isEmpty { play(t) } else { queue.append(t); flash("נוסף לסוף התור") }
     }
+    /// Reorder the queue without interrupting the song that is playing. The playing OCCURRENCE is tracked by position,
+    /// never re-found by video id, so duplicates of the same song cannot move the playhead to the wrong copy.
+    func moveQueue(from: IndexSet, to: Int) {
+        var order = Array(queue.indices)
+        order.move(fromOffsets: from, toOffset: to)
+        guard let newIndex = order.firstIndex(of: index) else { return }
+        let old = queue
+        queue = order.map { old[$0] }
+        index = newIndex
+    }
+    /// Remove songs by position. The playing occurrence is never removed; the index shifts by the number of removed rows before it.
+    func removeFromQueue(at offsets: IndexSet) {
+        let safe = IndexSet(offsets.filter { queue.indices.contains($0) && $0 != index })
+        guard !safe.isEmpty else { return }
+        let before = safe.filter { $0 < index }.count
+        queue.remove(atOffsets: safe)
+        index -= before
+    }
     func jump(to i: Int) { guard queue.indices.contains(i) else { return }; index = i; start() }
 
     private func start() {
