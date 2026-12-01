@@ -235,7 +235,7 @@ final class AviModel: ObservableObject {
             if let at = self.pauseAfterLoad {
                 self.pauseAfterLoad = nil
                 self.loading = false
-                self.player.seek(to: CMTime(seconds: at, preferredTimescale: 600))
+                _ = await self.player.seek(to: CMTime(seconds: at, preferredTimescale: 600))
                 self.position = at
                 self.updateNowPlaying(t)
                 return
