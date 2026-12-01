@@ -133,7 +133,8 @@ final class AviModel: ObservableObject {
             Task { [weak self] in
                 let rel = await AviAPI.related(to: t)
                 guard let self, self.current?.id == t.id else { return }
-                self.queue.append(contentsOf: rel)
+                // Artist rotation + title dedupe (AviAutoplay.swift); 25 keeps the current native count, site refills instead.
+                self.queue.append(contentsOf: AviAPI.balancedAutoplay(rel, seed: t, existing: self.queue, limit: 25))
             }
         }
         start()
