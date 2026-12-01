@@ -1,0 +1,81 @@
+import SwiftUI
+
+// G39: Apple-Music-style motion. Deployment target is iOS 17 (project.yml), so iOS 18/26 features are availability-gated
+// with an iOS 17 fallback. Every animation respects Reduce Motion. Uncompiled; durations/springs are ESTIMATES
+// from Apple Music/iOS behavior, not measured from the reference videos (those are frame sheets, not motion).
+
+// ---- Shared chrome state: tab bar + mini-player react to scrolling (Apple Music: bar collapses on scroll down,
+// returns on scroll up; mini-player stays floating and drops to the bottom edge while the bar is collapsed).
+final class AviChromeState: ObservableObject {
+    @Published var minimized = false
+    private var lastY: CGFloat = 0
+    func scrolled(to y: CGFloat) {            // y = content offset, grows when scrolling down
+        let dy = y - lastY
+        if y < 24 { if minimized { minimized = false } }
+        else if dy > 10 { if !minimized { minimized = true } }
+        else if dy < -10 { if minimized { minimized = false } }
+        if abs(dy) > 10 || y < 24 { lastY = y }
+    }
+}
+
+private struct AviScrollKey: PreferenceKey { static var defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() } }
+
+extension View {
+    /// Put on a ScrollView (Home, New, Search, artist/album pages). Lists are not tracked (no content-offset hook before iOS 18).
+    func aviTracksScroll(_ chrome: AviChromeState) -> some View {
+        self.coordinateSpace(name: "aviscroll")
+            .onPreferenceChange(AviScrollKey.self) { chrome.scrolled(to: -$0) }
+    }
+}
+/// Put as the FIRST child inside the ScrollView's content VStack (reports the content's top offset).
+struct AviScrollProbe: View {
+    var body: some View {
+        GeometryReader { g in Color.clear.preference(key: AviScrollKey.self, value: g.frame(in: .named("aviscroll")).minY) }
+            .frame(height: 0)
+    }
+}
+
+// ---- Press state: Apple Music shrinks art, cards and tiles slightly while pressed.
+struct AviPressStyle: ButtonStyle {
+    var scale: CGFloat = 0.96
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduce ? scale : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+extension ButtonStyle where Self == AviPressStyle { static var aviPress: AviPressStyle { AviPressStyle() } }
+
+// ---- Gentle entrance for shelves/grids once content is there.
+struct AviFadeIn: ViewModifier {
+    var delay: Double = 0
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func body(content: Content) -> some View {
+        content.opacity(shown || reduce ? 1 : 0).offset(y: shown || reduce ? 0 : 10)
+            .onAppear { withAnimation(.easeOut(duration: 0.35).delay(delay)) { shown = true } }
+    }
+}
+extension View { func aviFadeIn(_ delay: Double = 0) -> some View { modifier(AviFadeIn(delay: delay)) } }
+
+// ---- Star: short bounce when toggled (iOS 17 symbolEffect).
+struct AviStarIcon: View {
+    let on: Bool
+    var body: some View {
+        Image(systemName: on ? "star.fill" : "star")
+            .contentTransition(.symbolEffect(.replace))
+            .symbolEffect(.bounce, value: on)
+    }
+}
+
+// ---- Mini-player -> full player: zoom transition on iOS 18+, normal sheet on iOS 17.
+extension View {
+    @ViewBuilder func aviZoomSource(id: String, in ns: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) { self.matchedTransitionSource(id: id, in: ns) } else { self }
+    }
+    @ViewBuilder func aviZoomDestination(id: String, in ns: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) { self.navigationTransition(.zoom(sourceID: id, in: ns)) } else { self }
+    }
+}
