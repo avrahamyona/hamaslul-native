@@ -5,6 +5,19 @@ import SwiftUI
 // mood tile 209x87, gap 13, side margin 20, radius 13. Square image = song/album, circle = artist.
 // Data here is only what the app has: listening history, liked songs, piped search. Rows that need more data come in later stages.
 
+// P2: ten distinct gradients, so no colour repeats inside a row of up to 10 cards.
+let aviRowPalette: [[Color]] = [
+    [Color(hex: 0xF28C28), Color(hex: 0xD9482E)], [Color(hex: 0x2E7BD9), Color(hex: 0x7A3AD9)], [Color(hex: 0x1E9A9A), Color(hex: 0x46C28A)],
+    [Color(hex: 0xF0476A), Color(hex: 0xFF9AA8)], [Color(hex: 0x6A2BFF), Color(hex: 0xFF7AA8)], [Color(hex: 0x2EA86B), Color(hex: 0x1E9A9A)],
+    [Color(hex: 0xC9892E), Color(hex: 0xD9482E)], [Color(hex: 0x1F6FEB), Color(hex: 0x14B8A6)], [Color(hex: 0xC93A7A), Color(hex: 0x7A3AD9)],
+    [Color(hex: 0xFFB000), Color(hex: 0xFF5A6E)]]
+func aviRecolor(_ items: [AviShelfItem]) -> [AviShelfItem] {
+    items.enumerated().map { i, it in
+        var c = AviShelfItem(title: it.title, artists: it.artists, hue: aviRowPalette[i % aviRowPalette.count], query: it.query)
+        c.tracks = it.tracks; c.kind = it.kind; return c
+    }
+}
+
 enum AviItemKind { case mix, station, playlist }
 struct AviShelfItem: Identifiable {
     var id: String { title + (query ?? "") }
@@ -127,16 +140,28 @@ struct AviHomeShelves: View {
     private var topPicks: [AviShelfItem] {
         [AviShelfItem(title: "המושמעים ביותר שלך", artists: Array(top.prefix(8)), hue: [Color(hex: 0xF28C28), Color(hex: 0xD9482E)], tracks: mostPlayed),
          AviShelfItem(title: "מיקס ים תיכוני", artists: ["אייל גולן", "משה פרץ", "עומר אדם"], hue: [Color(hex: 0xC9892E), Color(hex: 0xD9482E)], query: "מוזיקה פופ ים תיכונית"),
-         AviShelfItem(title: "מיקס גלגלצ", artists: ["עידן רייכל", "נועה קירל"], hue: [Color(hex: 0x2E7BD9), Color(hex: 0x7A3AD9)], query: "גלגלצ להיטים")]
+         AviShelfItem(title: "מיקס גלגלצ", artists: ["עידן רייכל", "נועה קירל"], hue: [Color(hex: 0x2E7BD9), Color(hex: 0x7A3AD9)], query: "גלגלצ להיטים"),
+         AviShelfItem(title: "מיקס מזרחי", artists: ["עומר אדם", "אייל גולן", "משה פרץ", "עדן בן זקן"], hue: aviRowPalette[3], query: "מוזיקה מזרחית להיטים"),
+         AviShelfItem(title: "מיקס פופ ישראלי", artists: ["נועה קירל", "סטטיק ובן אל", "עדן חסון"], hue: aviRowPalette[4], query: "פופ ישראלי להיטים"),
+         AviShelfItem(title: "מיקס רגוע", artists: ["שלומי שבת", "ליעד מאיר"], hue: aviRowPalette[5], query: "שירים רגועים"),
+         AviShelfItem(title: "מיקס רוק", artists: ["שלמה ארצי", "אריק איינשטיין"], hue: aviRowPalette[6], query: "רוק ישראלי קלאסי"),
+         AviShelfItem(title: "מיקס ריקודים", artists: ["עומר אדם", "נטע ברזילי"], hue: aviRowPalette[7], query: "שירי ריקודים ישראלים"),
+         AviShelfItem(title: "מיקס כביש", artists: ["אייל גולן", "שרית חדד"], hue: aviRowPalette[8], query: "שירים לנסיעה"),
+         AviShelfItem(title: "מיקס להיטי עבר", artists: ["זהבה בן", "עופר לוי"], hue: aviRowPalette[9], query: "להיטי עבר ישראליים")]
     }
     private var forYou: [AviShelfItem] {
         [AviShelfItem(title: "שירים אהובים", artists: Array(Set(m.lib.liked.map { $0.artist })).sorted().prefix(8).map { $0 }, hue: [Color(hex: 0x6A2BFF), Color(hex: 0xFF7AA8)], tracks: m.lib.liked),
          AviShelfItem(title: "שירי מוטיבציה", artists: ["שלומי שבת", "טל בן גיגי", "אייל גולן"], hue: [Color(hex: 0xFF3B1F), Color(hex: 0xFFB000)], query: "שירי מוטיבציה"),
          AviShelfItem(title: "שירים רגועים", artists: ["שלומי שבת", "ליעד מאיר"], hue: [Color(hex: 0x1E9A9A), Color(hex: 0x2E7BD9)], query: "שירים רגועים"),
-         AviShelfItem(title: "שירים חדשים", artists: ["Zehavi", "נורי"], hue: [Color(hex: 0xF0476A), Color(hex: 0xFF9AA8)], query: "שירים חדשים 2026")]
+         AviShelfItem(title: "שירים חדשים", artists: ["Zehavi", "נורי"], hue: [Color(hex: 0xF0476A), Color(hex: 0xFF9AA8)], query: "שירים חדשים 2026"),
+         AviShelfItem(title: "שירי חתונה", artists: ["עומר אדם", "אייל גולן"], hue: aviRowPalette[5], query: "שירי חתונה ישראלים"),
+         AviShelfItem(title: "שירי ילדות", artists: ["להקת הנוער"], hue: aviRowPalette[6], query: "שירי ילדות ישראלים"),
+         AviShelfItem(title: "להיטי שנות ה-2000", artists: ["שרית חדד", "אייל גולן"], hue: aviRowPalette[7], query: "להיטי שנות ה-2000 ישראל"),
+         AviShelfItem(title: "שירי חופש", artists: ["שלומי שבת"], hue: aviRowPalette[8], query: "שירי קיץ ישראלים"),
+         AviShelfItem(title: "שירי אהבה", artists: ["עומר אדם", "עידן רייכל"], hue: aviRowPalette[9], query: "שירי אהבה ישראלים")]
     }
     private var stations: [AviShelfItem] {
-        top.prefix(6).map { AviShelfItem(title: "תחנת \($0)", artists: [$0], hue: [Color(hex: 0xFF5A6E), Color(hex: 0xFF2D55)], query: $0, kind: .station) }
+        top.prefix(10).map { AviShelfItem(title: "תחנת \($0)", artists: [$0], hue: [Color(hex: 0xFF5A6E), Color(hex: 0xFF2D55)], query: $0, kind: .station) }
     }
     var body: some View {
         switch row {
@@ -150,7 +175,7 @@ struct AviHomeShelves: View {
         VStack(alignment: .leading, spacing: 12) {
             AviLinkHeader(title: title, items: items)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 13) { ForEach(items) { it in NavigationLink { AviItemListPage(item: it) } label: { AviBigCard(item: it) }.buttonStyle(.aviPress) } }
+                HStack(spacing: 13) { ForEach(aviRecolor(items)) { it in NavigationLink { AviItemListPage(item: it) } label: { AviBigCard(item: it) }.buttonStyle(.aviPress) } }
                     .padding(.horizontal, 20).scrollTargetLayout()
             }.scrollTargetBehavior(.viewAligned)
         }.aviFadeIn()
