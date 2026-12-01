@@ -18,9 +18,9 @@ struct AviSystemVolume: UIViewRepresentable {
 struct AviVolumeBar: View {
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "speaker.fill").font(.system(size: 12))
+            Circle().frame(width: 9, height: 9)
             AviSystemVolume().frame(height: 30)
-            Image(systemName: "speaker.wave.3.fill").font(.system(size: 12))
+            Circle().frame(width: 9, height: 9)   // G57: small dots as in v4
         }.environment(\.layoutDirection, .leftToRight)
     }
 }
