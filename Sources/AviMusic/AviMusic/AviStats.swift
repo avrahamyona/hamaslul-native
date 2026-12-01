@@ -14,9 +14,46 @@ final class AviStats: ObservableObject {
     init() {
         days = (ud.dictionary(forKey: "avi.stats.days") as? [String: Double]) ?? [:]
         artists = (ud.dictionary(forKey: "avi.stats.artists") as? [String: [String: Double]]) ?? [:]
+        if let data = ud.data(forKey: "avi.stats.songs"),
+           let saved = try? JSONDecoder().decode([String: [String: SongStat]].self, from: data) { songs = saved }
     }
     private var lastPos: Double = -1
     private var lastID: String?
+
+    // Per-song buckets (the site's monthly-listening.js): real seconds and plays per song per month.
+    // A play counts after 30 s of real listening, or half the song when it is shorter. Data layer
+    // only; a "top songs" stats section is a separate, preview-gated UI step.
+    struct SongStat: Codable { var title: String; var artist: String; var seconds: Double; var plays: Int }
+    @Published private(set) var songs: [String: [String: SongStat]] = [:]   // yyyy-MM -> song id -> stats
+    private var sessionID: String?
+    private var sessionSeconds: Double = 0
+    private var sessionCounted = false
+    private var lastSongPos: Double = -1
+
+    /// Same playhead gate as tick(): only real advance counts, seeks and stalls add nothing.
+    /// tick() still runs so day/artist totals are unchanged.
+    func tickSong(position: Double, track: AviTrack?) {
+        guard let t = track, !t.id.isEmpty else { tick(position: position, id: nil, artist: nil); return }
+        if t.id != sessionID { sessionID = t.id; sessionSeconds = 0; sessionCounted = false; lastSongPos = -1 }
+        let d = position - lastSongPos
+        lastSongPos = position
+        defer { tick(position: position, id: t.id, artist: t.artist) }
+        guard d > 0.1 && d < 2 else { return }
+        sessionSeconds += d
+        let month = String(df.string(from: Date()).prefix(7))
+        var stat = songs[month]?[t.id] ?? SongStat(title: t.title, artist: t.artist, seconds: 0, plays: 0)
+        stat.seconds += d
+        let threshold = t.dur > 0 ? min(30.0, Double(t.dur) / 2) : 30.0
+        if !sessionCounted && sessionSeconds >= threshold { stat.plays += 1; sessionCounted = true }
+        songs[month, default: [:]][t.id] = stat
+    }
+
+    /// Sorted like the site: plays first, then seconds.
+    func topSongs(month: String, limit: Int = 50) -> [(id: String, SongStat)] {
+        (songs[month] ?? [:]).sorted { a, b in
+            a.value.plays != b.value.plays ? a.value.plays > b.value.plays : a.value.seconds > b.value.seconds
+        }.prefix(limit).map { ($0.key, $0.value) }
+    }
     /// Counts only real advance of the playhead (0.1 to 2 s since the last tick), so buffering, seeking and stalls add nothing.
     func tick(position: Double, id: String?, artist: String?) {
         defer { lastPos = position; lastID = id }
@@ -35,6 +72,7 @@ final class AviStats: ObservableObject {
         dirty = 0
         ud.set(days, forKey: "avi.stats.days")
         ud.set(artists, forKey: "avi.stats.artists")
+        if let data = try? JSONEncoder().encode(songs) { ud.set(data, forKey: "avi.stats.songs") }
     }
     func seconds(lastDays n: Int) -> Double {
         (0..<n).reduce(0) { acc, i in
