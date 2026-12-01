@@ -88,20 +88,94 @@ extension AviAPI {
         }
     }
 
-    // Worker /album/<OLAK5uy id>.
+    // v183 port (queue-album-fixes.js): the worker and Piped race; the fastest nonempty,
+    // identity-checked source wins. A 24h UserDefaults cache is the fallback when both fail
+    // (the site's "עותק שמור"); the cache is never served first.
     static func album(_ id: String) async -> AviAlbumDetail? {
-        guard let j = try? await get("/album/\(id)") else { return nil }
-        func secs(_ s: String) -> Int {
-            let p = s.split(separator: ":").compactMap { Int($0) }
-            return p.count == 2 ? p[0] * 60 + p[1] : 0
+        guard id.count >= 10, id.count <= 100, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) else { return nil }
+        let winner: AviAlbumDetail? = await withTaskGroup(of: AviAlbumDetail?.self) { group in
+            group.addTask { await albumFromWorker(id) }
+            group.addTask { await albumFromPiped(id) }
+            var result: AviAlbumDetail? = nil
+            for await r in group { if let r { result = r; break } }
+            group.cancelAll()
+            return result
         }
+        if let winner { cacheAlbum(winner, id: id); return winner }
+        return cachedAlbum(id: id)
+    }
+
+    private static func albumDuration(_ t: [String: Any]) -> Int {
+        if let d = t["dur"] as? Int, d > 0 { return d }
+        if let d = t["duration"] as? Int, d > 0 { return d }
+        let s = ((t["duration"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+        guard s.range(of: #"^\d+(?::\d{1,2}){1,2}$"#, options: .regularExpression) != nil else { return 0 }
+        return s.split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 }
+    }
+
+    // Worker /album/<OLAK5uy id>: same identity checks as the site - response playlistId must
+    // equal the request, each track must carry verifiedId == id and an 11-char video id.
+    private static func albumFromWorker(_ id: String) async -> AviAlbumDetail? {
+        guard id.hasPrefix("OLAK5uy_"), let j = try? await get("/album/\(id)"),
+              (j["playlistId"] as? String) == id else { return nil }
+        let artists = ((j["artists"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+        let albumArtist = artists.first ?? ""
         let tracks: [AviTrack] = ((j["tracks"] as? [[String: Any]]) ?? []).compactMap { t in
-            guard let vid = t["id"] as? String, let title = t["title"] as? String else { return nil }
-            return AviTrack(id: vid, title: title, artist: (t["artist"] as? String) ?? "", dur: secs((t["duration"] as? String) ?? ""))
+            guard let vid = t["id"] as? String, vid.count == 11,
+                  vid.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }),
+                  (t["verifiedId"] as? String) == id,
+                  let title = t["title"] as? String, !title.isEmpty else { return nil }
+            return AviTrack(id: vid, title: title, artist: albumArtist.isEmpty ? ((t["artist"] as? String) ?? "") : albumArtist,
+                            dur: albumDuration(t))
         }
         guard !tracks.isEmpty else { return nil }
-        let artists = ((j["artists"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
         return AviAlbumDetail(title: (j["title"] as? String) ?? "", kind: (j["type"] as? String) ?? "",
                               year: (j["releaseYear"] as? String) ?? "", artists: artists, tracks: tracks)
+    }
+
+    private static func albumStreamId(_ url: String) -> String {
+        guard let r = url.range(of: "v=") else { return "" }
+        return String(url[r.upperBound...].prefix(11))
+    }
+
+    // Piped /playlists/<id> fallback (self-contained copy of the stream mapping; the one in
+    // AviAPI.swift is file-private). Display title drops the "Album - " prefix like the site.
+    private static func albumFromPiped(_ id: String) async -> AviAlbumDetail? {
+        guard let j = try? await piped("/playlists/\(id)") else { return nil }
+        let tracks: [AviTrack] = ((j["relatedStreams"] as? [[String: Any]]) ?? []).compactMap { it in
+            guard (it["type"] as? String) == "stream", let u = it["url"] as? String else { return nil }
+            let vid = albumStreamId(u)
+            guard vid.count == 11 else { return nil }
+            return AviTrack(id: vid, title: (it["title"] as? String) ?? "",
+                            artist: ((it["uploaderName"] as? String) ?? "").replacingOccurrences(of: " - Topic", with: ""),
+                            dur: max((it["duration"] as? Int) ?? 0, 0))
+        }
+        guard !tracks.isEmpty else { return nil }
+        let uploader = (j["uploader"] as? String) ?? ""
+        let name = ((j["name"] as? String) ?? "").replacingOccurrences(of: #"^Album [–-] "#, with: "", options: .regularExpression)
+        return AviAlbumDetail(title: name, kind: "", year: "", artists: uploader.isEmpty ? [] : [uploader], tracks: tracks)
+    }
+
+    private static let albumCachePrefix = "avi_album_"
+    private static func cacheAlbum(_ d: AviAlbumDetail, id: String) {
+        let tracks = d.tracks.map { ["i": $0.id, "t": $0.title, "a": $0.artist, "d": $0.dur] as [String: Any] }
+        let obj: [String: Any] = ["name": d.title, "kind": d.kind, "year": d.year, "artists": d.artists,
+                                  "tracks": tracks, "savedAt": Date().timeIntervalSince1970, "playlistId": id]
+        if let data = try? JSONSerialization.data(withJSONObject: obj) {
+            UserDefaults.standard.set(data, forKey: albumCachePrefix + id)
+        }
+    }
+    private static func cachedAlbum(id: String) -> AviAlbumDetail? {
+        guard let data = UserDefaults.standard.data(forKey: albumCachePrefix + id),
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (j["playlistId"] as? String) == id,
+              let savedAt = j["savedAt"] as? TimeInterval, Date().timeIntervalSince1970 - savedAt < 86400 else { return nil }
+        let tracks: [AviTrack] = ((j["tracks"] as? [[String: Any]]) ?? []).compactMap { r in
+            guard let i = r["i"] as? String, let t = r["t"] as? String else { return nil }
+            return AviTrack(id: i, title: t, artist: (r["a"] as? String) ?? "", dur: (r["d"] as? Int) ?? 0)
+        }
+        guard !tracks.isEmpty else { return nil }
+        return AviAlbumDetail(title: (j["name"] as? String) ?? "", kind: (j["kind"] as? String) ?? "",
+                              year: (j["year"] as? String) ?? "", artists: (j["artists"] as? [String]) ?? [], tracks: tracks)
     }
 }
