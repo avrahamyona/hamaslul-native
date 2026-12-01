@@ -8,7 +8,7 @@ struct Cover: View {
         AsyncImage(url: url) { ph in
             switch ph {
             case .success(let i): i.resizable().aspectRatio(contentMode: .fill)
-            default: Color(white: 0.92).overlay(Image(systemName: round ? "person.fill" : "square.stack").foregroundStyle(.gray))
+            default: AviTheme.placeholder.overlay(Image(systemName: round ? "person.fill" : "square.stack").foregroundStyle(.secondary))
             }
         }
         .frame(width: size, height: size).clipped()
@@ -54,16 +54,8 @@ struct ArtistView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 let shown = top.isEmpty ? songs : top   // fallback keeps today's search-based list
-                VStack(spacing: 10) {
-                    Cover(url: artist.avatar, size: 140, round: true)
-                    Text(artist.name).font(.system(size: 26, weight: .heavy))
-                    if !shown.isEmpty {
-                        Button { m.play(shown[0], in: shown) } label: {
-                            Label("נגן", systemImage: "play.fill").font(.headline).foregroundStyle(.white)
-                                .padding(.horizontal, 28).padding(.vertical, 10).background(aviRed).clipShape(Capsule())
-                        }
-                    }
-                }.frame(maxWidth: .infinity)
+                AviArtistHeader(imageURL: artist.avatar, name: artist.name,
+                                onPlay: shown.isEmpty ? nil : { m.play(shown[0], in: shown) })
                 if !loaded { ProgressView().frame(maxWidth: .infinity) }
                 if !shown.isEmpty {
                     Text("שירים מובילים").font(.title3.bold()).padding(.horizontal, 16)
@@ -87,6 +79,7 @@ struct ArtistView: View {
             }
             .padding(.bottom, 90)
         }
+        .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             async let s = AviAPI.search(artist.name)
@@ -113,21 +106,13 @@ struct AlbumView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Cover(url: ref.thumb ?? detail?.tracks.first?.thumb, size: 240).shadow(radius: 10, y: 6)
-                Text(detail?.title ?? ref.title).font(.system(size: 22, weight: .heavy)).multilineTextAlignment(.center)
-                let sub = [detail?.artists.joined(separator: ", "), detail?.kind, detail?.year].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                if !sub.isEmpty { Text(sub).foregroundStyle(.secondary) }
+                AviCollectionHeader(coverURL: ref.thumb ?? detail?.tracks.first?.thumb,
+                    title: detail?.title ?? ref.title,
+                    subtitle: detail?.artists.joined(separator: ", ") ?? "",
+                    info: [detail?.kind, detail?.year].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+                    onPlay: { if let d = detail, let f = d.tracks.first { m.play(f, in: d.tracks) } },
+                    onShuffle: { if let d = detail, !d.tracks.isEmpty { let s = d.tracks.shuffled(); m.play(s[0], in: s) } })
                 if let d = detail {
-                    HStack(spacing: 12) {
-                        Button { m.play(d.tracks[0], in: d.tracks) } label: {
-                            Label("נגן", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 12)
-                                .foregroundStyle(.white).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                        Button { let s = d.tracks.shuffled(); m.play(s[0], in: s) } label: {
-                            Label("ערבב", systemImage: "shuffle").frame(maxWidth: .infinity).padding(.vertical, 12)
-                                .foregroundStyle(aviRed).background(aviRed.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                    }.padding(.horizontal, 16)
                     ForEach(Array(d.tracks.enumerated()), id: \.element.id) { i, t in
                         HStack(spacing: 10) {
                             Text("\(i + 1)").foregroundStyle(.secondary).frame(width: 26)
@@ -179,6 +164,7 @@ struct AviSearchB: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if !searched { AviSearchHome { s in q = s; runSearch(s) } }
                     if searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 10) {
@@ -240,26 +226,27 @@ struct AviSearchB: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                }.padding(.bottom, 90)
+                }.padding(.bottom, 190)
             }
             .navigationTitle("חיפוש")
             .searchable(text: $q, prompt: "שירים, אמנים, אלבומים")
-            .onSubmit(of: .search) {
-                let s = q.trimmingCharacters(in: .whitespaces)
-                guard !s.isEmpty else { return }
-                busy = true; searched = true
-                Task {
-                    async let a = AviAPI.searchArtists(s)
-                    async let b = AviAPI.searchAlbums(s)
-                    async let c = AviAPI.search(s)
-                    async let d = AviLyricSearch.search(s, history: m.lib.history)
-                    artists = await a; albums = await b; songs = await c
-                    lyricHits = AviSearchRank.gateLyrics(await d, songs: songs, query: s)
-                    lyricQuery = s
-                    busy = false
-                }
-            }
+            .onSubmit(of: .search) { let s = q.trimmingCharacters(in: .whitespaces); guard !s.isEmpty else { return }; runSearch(s) }
+            .onChange(of: q) { if $0.isEmpty { searched = false; songs = []; artists = []; albums = []; lyricHits = [] } }
             .aviDestinations()
+        }
+    }
+    private func runSearch(_ s: String) {
+        AviSearchHome.remember(s)
+        busy = true; searched = true
+        Task {
+            async let a = AviAPI.searchArtists(s)
+            async let b = AviAPI.searchAlbums(s)
+            async let c = AviAPI.search(s)
+            async let d = AviLyricSearch.search(s, history: m.lib.history)
+            artists = await a; albums = await b; songs = await c
+            lyricHits = AviSearchRank.gateLyrics(await d, songs: songs, query: s)
+            lyricQuery = s
+            busy = false
         }
     }
 }
