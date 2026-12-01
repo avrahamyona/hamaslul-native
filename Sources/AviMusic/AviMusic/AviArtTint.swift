@@ -6,6 +6,7 @@ import CoreImage
 @MainActor
 final class AviArtTint: ObservableObject {
     @Published var color = Color(red: 0.47, green: 0.15, blue: 0.12)
+    @Published var light = Color(white: 0.88)   // G63: tint mixed ~70% toward white - the adaptive accent (active pill fill, "ניקוי") on the dark queue. ESTIMATE.
     private var loadedId = ""
     func load(_ t: AviTrack) {
         guard t.id != loadedId else { return }
@@ -18,7 +19,10 @@ final class AviArtTint: ObservableObject {
             var px = [UInt8](repeating: 0, count: 4)
             CIContext().render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
             guard self.loadedId == t.id else { return }
-            withAnimation(.easeInOut(duration: 0.5)) { self.color = Color(red: Double(px[0]) / 255, green: Double(px[1]) / 255, blue: Double(px[2]) / 255) }
+            withAnimation(.easeInOut(duration: 0.5)) {
+                self.color = Color(red: Double(px[0]) / 255, green: Double(px[1]) / 255, blue: Double(px[2]) / 255)
+                self.light = Color(red: Double(px[0]) / 255 * 0.3 + 0.7, green: Double(px[1]) / 255 * 0.3 + 0.7, blue: Double(px[2]) / 255 * 0.3 + 0.7)   // G63
+            }
         }
     }
 }
