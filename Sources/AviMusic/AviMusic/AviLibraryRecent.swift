@@ -6,8 +6,7 @@ import SwiftUI
 struct AviRecentGrid: View {
     @EnvironmentObject var m: AviModel
     var body: some View {
-        let items = Array((m.lib.liked + m.lib.history).reduce(into: [AviTrack]()) { acc, t in
-            if !acc.contains(where: { $0.id == t.id }) { acc.append(t) } }.prefix(8))
+        let items = Array(m.lib.liked.prefix(8))
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("נוספו לאחרונה").font(.system(size: 22, weight: .bold))
