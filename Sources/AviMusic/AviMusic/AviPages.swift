@@ -180,7 +180,7 @@ struct AviSearchB: View {
                 }.padding(.bottom, 190)
             }
             .navigationTitle("חיפוש")
-            .searchable(text: $q, prompt: "שירים, אמנים, אלבומים")
+            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "שירים, אמנים, אלבומים")
             .aviTracksScroll(chrome)
             .onSubmit(of: .search) { let s = q.trimmingCharacters(in: .whitespaces); guard !s.isEmpty else { return }; runSearch(s) }
             .onChange(of: q) { if $0.isEmpty { searched = false; songs = []; artists = []; albums = []; lyricHits = [] } }
