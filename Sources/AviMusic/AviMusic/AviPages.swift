@@ -173,14 +173,24 @@ struct AviSearchB: View {
     @State private var searched = false
     @State private var lyricHits: [AviLyricHit] = []
     @State private var lyricQuery = ""
+    @State private var filter: AviSearchFilter = .all
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(AviSearchFilter.allCases, id: \.self) { f in
+                                    Button { filter = f } label: { Text(f.label).searchChip(active: filter == f) }
+                                }
+                            }.padding(.horizontal, 16)
+                        }
+                    }
                     if busy { ProgressView().frame(maxWidth: .infinity) }
                     if searched && !busy && songs.isEmpty && artists.isEmpty { Text("לא נמצאו תוצאות").foregroundStyle(.secondary).padding(16) }
-                    if let a = artists.first {
+                    if let a = artists.first, filter.showsArtists {
                         NavigationLink(value: a) {
                             HStack(spacing: 12) {
                                 Cover(url: a.avatar, size: 64, round: true)
@@ -189,8 +199,8 @@ struct AviSearchB: View {
                             }.padding(.horizontal, 16).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
-                    ReleaseShelf(title: "אלבומים", items: albums)
-                    if !lyricHits.isEmpty {
+                    if filter.showsAlbums { ReleaseShelf(title: "אלבומים", items: albums) }
+                    if !lyricHits.isEmpty, filter.showsSongs {
                         Text("שירים לפי מילים").font(.title3.bold()).padding(.horizontal, 16)
                         ForEach(Array(lyricHits.enumerated()), id: \.offset) { _, h in
                             Button {
@@ -217,11 +227,11 @@ struct AviSearchB: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                    if !songs.isEmpty {
+                    if !songs.isEmpty, filter.showsSongs {
                         Text("שירים").font(.title3.bold()).padding(.horizontal, 16)
                         ForEach(songs) { t in TrackRow(t: t, list: [t]).padding(.horizontal, 16) }
                     }
-                    if artists.count > 1 {
+                    if artists.count > 1, filter.showsArtists {
                         Text("אמנים נוספים").font(.title3.bold()).padding(.horizontal, 16)
                         ForEach(artists.dropFirst().prefix(6)) { a in
                             NavigationLink(value: a) {
@@ -265,4 +275,26 @@ private func lyricSnippet(_ line: String, query: String) -> Text {
         out = out + (anchors.contains(AviLyrics.normTxt(w)) ? Text(w).bold() : Text(w))
     }
     return out
+}
+
+// G27: Apple Music-style filter chips (#41/#24). Filtering hides sections in place; it never
+// re-runs the search. No playlists chip: the native API has no playlist search (mock deviation).
+private enum AviSearchFilter: CaseIterable {
+    case all, songs, albums, artists
+    var label: String {
+        switch self { case .all: return "הכל"; case .songs: return "שירים"; case .albums: return "אלבומים"; case .artists: return "אמנים" }
+    }
+    var showsSongs: Bool { self == .all || self == .songs }
+    var showsAlbums: Bool { self == .all || self == .albums }
+    var showsArtists: Bool { self == .all || self == .artists }
+}
+
+private extension Text {
+    func searchChip(active: Bool) -> some View {
+        self.font(.subheadline.weight(.semibold))
+            .foregroundStyle(active ? .white : .primary)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(active ? aviRed : Color(.secondarySystemBackground))
+            .clipShape(Capsule())
+    }
 }
