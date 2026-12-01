@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.10",
+          "date": "2026-12-01T03:01:49Z",
+          "size": 1183577,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.10/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Stats now count plays per song, not only per day and artist",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.9",
           "date": "2026-12-01T02:20:13Z",
           "size": 1177549,
