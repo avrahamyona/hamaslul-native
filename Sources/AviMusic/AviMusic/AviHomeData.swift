@@ -141,7 +141,7 @@ struct AviAlbumShelf: View {
                             ForEach(items) { a in
                                 NavigationLink(value: a) {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Cover(url: a.thumb, size: 155)
+                                        Cover(url: a.thumb, size: 155, drift: true)
                                         Text(a.title).font(.system(size: 14)).lineLimit(1).frame(width: 155, alignment: .leading)
                                         Text(a.artistName).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 155, alignment: .leading)
                                     }.aviZoomSource(id: "album-\(a.id)")   // G61: card-to-page zoom (destination in aviDestinations)
