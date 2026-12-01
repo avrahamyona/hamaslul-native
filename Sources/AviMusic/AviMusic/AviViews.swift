@@ -421,8 +421,12 @@ struct QueueView: View {
                             if i == m.index { Image(systemName: "speaker.wave.2.fill").foregroundStyle(aviRed) }
                         }
                     }.buttonStyle(.plain)
+                    .deleteDisabled(i == m.index) // current song is not deletable; shown dimmed in edit mode
                 }
+                .onMove { m.moveQueue(from: $0, to: $1) }
+                .onDelete { m.removeFromQueue(at: $0) }
             }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { EditButton().tint(aviRed) } }
             .listStyle(.plain).navigationTitle("הבא בתור")
         }
         .environment(\.layoutDirection, .rightToLeft)
