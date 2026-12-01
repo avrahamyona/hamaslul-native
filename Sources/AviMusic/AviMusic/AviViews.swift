@@ -47,13 +47,25 @@ struct TrackRow: View {
     @EnvironmentObject var m: AviModel
     let t: AviTrack
     let list: [AviTrack]
+    @State private var dragX: CGFloat = 0
+    @State private var reveal: QueuePlacement? = nil
     @State private var newPL = false
     @State private var plName = ""
     @State private var dest: AviDest?
     var body: some View {
-        Button { m.play(t, in: list.count > 1 ? list : nil) } label: {
-            HStack(spacing: 12) {
-                Art(t: t, size: 48)
+        let placement: QueuePlacement? = reveal ?? (dragX < -14 ? .next : dragX > 14 ? .end : nil)
+        ZStack(alignment: .trailing) {
+            if let p = placement {
+                HStack {
+                    if p == .end { queueBadge(p); Spacer() } else { Spacer(); queueBadge(p) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(aviRed.opacity(min(1, abs(dragX) / 54 + (reveal != nil ? 1 : 0))))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            Button { m.play(t, in: list.count > 1 ? list : nil) } label: {
+                HStack(spacing: 12) {
+                    Art(t: t, size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title).font(.system(size: 16)).foregroundStyle(m.current?.id == t.id ? aviRed : .primary).lineLimit(1)
                     Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
@@ -78,6 +90,28 @@ struct TrackRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+            .background(Color(.systemBackground))
+            .offset(x: dragX)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 14)
+                    .onChanged { v in
+                        guard abs(v.translation.width) > abs(v.translation.height) * 1.3 else { return }
+                        dragX = max(-112, min(112, v.translation.width))
+                    }
+                    .onEnded { v in
+                        let dx = v.translation.width
+                        let p: QueuePlacement = dx < 0 ? .next : .end
+                        if abs(dx) >= 100 {
+                            if m.queue.isEmpty { m.flash("התחל לנגן שיר לפני הוספה לתור") }
+                            else if p == .next { m.playNext(t) } else { m.addToEnd(t) }
+                        } else if abs(dx) >= 40 {
+                            reveal = p
+                            Task { try? await Task.sleep(nanoseconds: 1_800_000_000); reveal = nil }
+                        }
+                        withAnimation(.easeOut(duration: 0.18)) { dragX = 0 }
+                    }
+            )
+        }
         .sheet(item: $dest) { AviDestSheet(d: $0) }
         .alert("פלייליסט חדש", isPresented: $newPL) {
             TextField("שם", text: $plName)
@@ -89,7 +123,17 @@ struct TrackRow: View {
             Button("ביטול", role: .cancel) { plName = "" }
         }
     }
+
+    private func queueBadge(_ p: QueuePlacement) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: p == .next ? "text.insert" : "text.badge.plus")
+                .font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+            Text(p == .next ? "הבא בתור" : "בסוף התור").font(.caption2).foregroundStyle(.white)
+        }.frame(width: 72)
+    }
 }
+
+private enum QueuePlacement { case next, end }
 
 struct AviHome: View {
     @EnvironmentObject var m: AviModel
@@ -444,7 +488,17 @@ struct QueueView: View {
     @EnvironmentObject var m: AviModel
     var body: some View {
         NavigationStack {
-            List {
+            VStack(spacing: 8) {
+                HStack(spacing: 12) {
+                    Button { m.cycleRepeat() } label: {
+                        Text(m.repeatMode == .one ? "חזרה על השיר" : "חזרה על הרשימה")
+                            .chipStyle(active: m.repeatMode != .off)
+                    }
+                    Button { m.toggleShuffle() } label: {
+                        Text("נגינה אקראית").chipStyle(active: m.shuffleOn)
+                    }
+                }.padding(.top, 4)
+                List {
                 ForEach(Array(m.queue.enumerated()), id: \.offset) { i, t in
                     Button { m.jump(to: i) } label: {
                         HStack { Art(t: t, size: 40)
@@ -457,10 +511,21 @@ struct QueueView: View {
                 }
                 .onMove { m.moveQueue(from: $0, to: $1) }
                 .onDelete { m.removeFromQueue(at: $0) }
+                }
             }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { EditButton().tint(aviRed) } }
-            .listStyle(.plain).navigationTitle("הבא בתור")
+            .listStyle(.plain).navigationTitle("תור")
         }
         .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+private extension Text {
+    func chipStyle(active: Bool) -> some View {
+        self.font(.subheadline.weight(.semibold))
+            .foregroundStyle(active ? .white : .primary)
+            .padding(.horizontal, 18).padding(.vertical, 10)
+            .background(active ? aviRed : Color(.secondarySystemBackground))
+            .clipShape(Capsule())
     }
 }
