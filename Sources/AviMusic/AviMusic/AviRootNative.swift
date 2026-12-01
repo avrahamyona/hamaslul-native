@@ -38,7 +38,9 @@ struct AviNativeMini: View {
             HStack(spacing: 12) {
                 Button(action: open) {
                     HStack(spacing: 10) {
+                        // G61: report the mini art's global frame so the full player can grow out of it
                         Art(t: t, size: 36)
+                            .background(GeometryReader { g in Color.clear.preference(key: AviMiniArtKey.self, value: g.frame(in: .global)) })
                         VStack(alignment: .leading, spacing: 0) {       // G49: title and artist also in the collapsed (inline) mini, as in the 20:21 video
                             Text(t.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                             Text(t.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
@@ -50,6 +52,7 @@ struct AviNativeMini: View {
                 if placement != .inline { Button { m.next() } label: { Image(systemName: "forward.fill") } }
                 Button { m.toggle() } label: { Image(systemName: m.isPlaying ? "pause.fill" : "play.fill") }
             }.padding(.horizontal, 14)
+            .onPreferenceChange(AviMiniArtKey.self) { AviZoomBridge.shared.miniArt = $0 }
         }
     }
 }
