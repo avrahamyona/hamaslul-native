@@ -210,6 +210,18 @@ struct AviLibraryView: View {
     @State private var seg = 0
     @State private var newPL = false
     @State private var plName = ""
+    @AppStorage("aviPlaylistSort") private var sortMode: AviPlaylistSort = .dateAdded
+    @AppStorage("aviLibraryGrid") private var gridMode = false
+
+    private var sortedPlaylists: [AviPlaylist] {
+        switch sortMode {
+        case .name: return m.lib.playlists.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        case .dateAdded: return m.lib.playlists.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+        case .lastPlayed: return m.lib.playlists.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
+        case .dateUpdated: return m.lib.playlists.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
+        case .type: return m.lib.playlists   // one type exists today; the item stays for parity
+        }
+    }
     var body: some View {
         NavigationStack {
             VStack {
@@ -238,15 +250,47 @@ struct AviLibraryView: View {
                 Picker("", selection: $seg) { Text("פלייליסטים").tag(0); Text("אהובים").tag(1); Text("היסטוריה").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 16)
                     .toolbar { ToolbarItem(placement: .navigationBarLeading) { NavigationLink { StatsView() } label: { Image(systemName: "chart.bar.fill") } } }
+                if seg == 0 {
+                    HStack {
+                        Menu {
+                            ForEach(AviPlaylistSort.allCases, id: \.self) { s in
+                                Button { sortMode = s } label: {
+                                    if s == sortMode { Label(s.label, systemImage: "checkmark") } else { Text(s.label) }
+                                }
+                            }
+                        } label: { Text("מיון").font(.subheadline.weight(.semibold)).foregroundStyle(aviRed) }
+                        Spacer()
+                        Button { gridMode.toggle() } label: {
+                            Image(systemName: gridMode ? "list.bullet" : "square.grid.2x2").foregroundStyle(.secondary)
+                        }
+                    }.padding(.horizontal, 16)
+                }
                 List {
                     if seg == 0 {
-                        ForEach(m.lib.playlists) { p in
-                            NavigationLink(value: p.id) {
-                                HStack { Image(systemName: "music.note.list").foregroundStyle(aviRed)
-                                    VStack(alignment: .leading) { Text(p.name); Text("\(p.tracks.count) שירים").font(.caption).foregroundStyle(.secondary) } }
+                        if gridMode {
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                                ForEach(sortedPlaylists) { p in
+                                    NavigationLink(value: p.id) {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Image(systemName: "music.note.list").font(.title).foregroundStyle(aviRed)
+                                                .frame(maxWidth: .infinity).frame(height: 90)
+                                                .background(Color(.secondarySystemBackground))
+                                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                            Text(p.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                            Text("\(p.tracks.count) שירים").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }.buttonStyle(.plain)
+                                }
+                            }.padding(.horizontal, 16)
+                        } else {
+                            ForEach(sortedPlaylists) { p in
+                                NavigationLink(value: p.id) {
+                                    HStack { Image(systemName: "music.note.list").foregroundStyle(aviRed)
+                                        VStack(alignment: .leading) { Text(p.name); Text("\(p.tracks.count) שירים").font(.caption).foregroundStyle(.secondary) } }
+                                }
                             }
+                            .onDelete { idx in idx.map { sortedPlaylists[$0].id }.forEach { m.deletePlaylist($0) } }
                         }
-                        .onDelete { idx in idx.map { m.lib.playlists[$0].id }.forEach { m.deletePlaylist($0) } }
                         if m.lib.playlists.isEmpty { Text("עוד אין פלייליסטים").foregroundStyle(.secondary) }
                     } else {
                         let items = seg == 1 ? m.lib.liked : m.lib.history
@@ -280,8 +324,8 @@ struct PlaylistView: View {
             if let p {
                 if let f = p.tracks.first {
                     HStack(spacing: 12) {
-                        Button { m.play(f, in: p.tracks) } label: { Label("נגן", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(.white).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 10)) }
-                        Button { let s = p.tracks.shuffled(); m.play(s[0], in: s) } label: { Label("ערבב", systemImage: "shuffle").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(aviRed).background(aviRed.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                        Button { m.markPlaylistPlayed(id); m.play(f, in: p.tracks) } label: { Label("נגן", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(.white).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                        Button { m.markPlaylistPlayed(id); let s = p.tracks.shuffled(); m.play(s[0], in: s) } label: { Label("ערבב", systemImage: "shuffle").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(aviRed).background(aviRed.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10)) }
                     }.buttonStyle(.plain).listRowSeparator(.hidden)
                     Button { showShare = true } label: {
                         HStack {
@@ -550,5 +594,16 @@ private extension Text {
             .padding(.horizontal, 18).padding(.vertical, 10)
             .background(active ? aviRed : Color(.secondarySystemBackground))
             .clipShape(Capsule())
+    }
+}
+
+// G28: library sort menu (ref #43). Order matches Apple Music's menu.
+enum AviPlaylistSort: Int, CaseIterable {
+    case type = 0, dateUpdated, lastPlayed, dateAdded, name
+    var label: String {
+        switch self {
+        case .type: return "סוג הפלייליסט"; case .dateUpdated: return "תאריך עדכון"
+        case .lastPlayed: return "תאריך הפעלה אחרון"; case .dateAdded: return "תאריך הוספה"; case .name: return "שם"
+        }
     }
 }
