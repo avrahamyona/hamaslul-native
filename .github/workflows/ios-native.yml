@@ -22,7 +22,8 @@ jobs:
       - name: Share-code known-answer check
         if: hashFiles('Sources/AviMusic/AviMusic/AviShare.swift') != ''
         run: |
-          swiftc -O -o /tmp/sharekat Sources/AviMusic/AviMusic/AviShare.swift Sources/AviMusic/AviMusic/AviAPI.swift Sources/AviMusic/AviMusic/AviSearchRank.swift Sources/AviMusic/AviMusic/AviDedupe.swift ci/sharekat/main.swift
+          awk '/^struct [A-Za-z]+: View/{exit} {print}' Sources/AviMusic/AviMusic/AviLyrics.swift > /tmp/avilyrics-core.swift
+          swiftc -O -o /tmp/sharekat Sources/AviMusic/AviMusic/AviShare.swift Sources/AviMusic/AviMusic/AviAPI.swift Sources/AviMusic/AviMusic/AviSearchRank.swift Sources/AviMusic/AviMusic/AviDedupe.swift Sources/AviMusic/AviMusic/AviLyricSearch.swift /tmp/avilyrics-core.swift ci/sharekat/main.swift
           /tmp/sharekat
       - name: Unpack new sources and commit them to main
         if: hashFiles('payload.b64') != ''
