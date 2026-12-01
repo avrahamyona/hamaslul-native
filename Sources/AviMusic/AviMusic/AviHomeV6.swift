@@ -104,9 +104,9 @@ struct AviShelfListPage: View {
     let title: String; let items: [AviShelfItem]
     var body: some View {
         List(items) { it in
-            NavigationLink { AviItemListPage(item: it) } label: {
+            NavigationLink { AviItemListPage(item: it).aviZoomDestination(id: "mix-\(it.id)") } label: {
                 HStack(spacing: 12) {
-                    AviBigCard(item: it).scaleEffect(0.28).frame(width: 66, height: 89)
+                    AviBigCard(item: it).scaleEffect(0.28).frame(width: 66, height: 89).aviZoomSource(id: "mix-\(it.id)")
                     VStack(alignment: .leading, spacing: 2) { Text(it.title).font(.system(size: 16, weight: .semibold)); Text(it.artists.prefix(3).joined(separator: ", ")).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
@@ -175,7 +175,7 @@ struct AviHomeShelves: View {
         VStack(alignment: .leading, spacing: 12) {
             AviLinkHeader(title: title, items: items)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 13) { ForEach(aviRecolor(items)) { it in NavigationLink { AviItemListPage(item: it) } label: { AviBigCard(item: it) }.buttonStyle(.aviPress) } }
+                HStack(spacing: 13) { ForEach(aviRecolor(items)) { it in NavigationLink { AviItemListPage(item: it).aviZoomDestination(id: "mix-\(it.id)") } label: { AviBigCard(item: it).aviZoomSource(id: "mix-\(it.id)") }.buttonStyle(.aviPress) } }   // G61: card-to-page zoom
                     .padding(.horizontal, 20).scrollTargetLayout()
             }.scrollTargetBehavior(.viewAligned)
         }.aviFadeIn()
