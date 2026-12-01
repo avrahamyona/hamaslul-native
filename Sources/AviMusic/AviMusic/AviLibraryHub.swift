@@ -48,64 +48,57 @@ private func uniqueByArtist(_ ts: [AviTrack]) -> [AviTrack] {
 
 struct AviLibArtists: View {
     @EnvironmentObject var m: AviModel
-    @State private var dest: AviDest?
+    @ObservedObject private var stars = AviStarStore.shared
     var body: some View {
-        let ts = uniqueByArtist(m.lib.liked + m.lib.history)
         List {
-            if ts.isEmpty { Text("אמנים יופיעו כאן מהשירים שתאהב ותשמיע").foregroundStyle(.secondary) }
-            ForEach(ts) { t in
-                Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: {
-                    HStack { Image(systemName: "person.crop.circle").font(.title2).foregroundStyle(.secondary); Text(t.artist); Spacer(); Image(systemName: "chevron.left").foregroundStyle(.secondary) }
-                }.buttonStyle(.plain)
+            if stars.artists.isEmpty { Text("סמן אמן בכוכב והוא יופיע כאן").foregroundStyle(.secondary) }
+            ForEach(stars.artistValues) { a in
+                NavigationLink(value: a) {
+                    HStack(spacing: 12) { Cover(url: a.avatar, size: 52, round: true); Text(a.name); Spacer() }
+                }
             }
         }
         .listStyle(.plain).navigationTitle("אמנים")
-        .sheet(item: $dest) { AviDestSheet(d: $0) }
     }
 }
 
 // Albums: only exact-membership albums (AviNav.album), resolved for the 12 most recent distinct artists.
 struct AviLibAlbums: View {
     @EnvironmentObject var m: AviModel
-    @State private var albums: [AviAlbumRef] = []
-    @State private var busy = true
+    @ObservedObject private var stars = AviStarStore.shared
     var body: some View {
         List {
-            if busy { ProgressView().frame(maxWidth: .infinity) }
-            if !busy && albums.isEmpty { Text("אלבומים יופיעו כאן מהשירים ששמעת").foregroundStyle(.secondary) }
-            ForEach(albums) { a in NavigationLink { AlbumView(ref: a) } label: { Text(a.title) } }
+            if stars.albums.isEmpty { Text("סמן אלבום והוא יופיע כאן").foregroundStyle(.secondary) }
+            ForEach(stars.albumValues) { a in
+                NavigationLink { AlbumView(ref: a) } label: {
+                    HStack(spacing: 12) {
+                        Cover(url: a.thumb, size: 52)
+                        VStack(alignment: .leading, spacing: 2) { Text(a.title).lineLimit(1); Text(a.artistName).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                }
+            }
         }
         .listStyle(.plain).navigationTitle("אלבומים")
-        .task {
-            var found: [AviAlbumRef] = []; var ids = Set<String>()
-            for t in uniqueByArtist(m.lib.liked + m.lib.history).prefix(12) {
-                if let a = await AviNav.album(for: t), ids.insert(a.id).inserted { found.append(a); albums = found }
-            }
-            busy = false
-        }
     }
 }
 
 // Songs: favorites + history segments, grouped by first letter, with an A-Z rail.
 struct AviLibSongs: View {
     @EnvironmentObject var m: AviModel
-    @State private var seg = 0
     private func letter(_ t: AviTrack) -> String {
         let c = t.title.trimmingCharacters(in: .whitespaces).first.map { String($0).uppercased() } ?? "#"
         return c.rangeOfCharacter(from: .letters) != nil ? c : "#"
     }
     var body: some View {
-        let items = seg == 0 ? m.lib.liked : m.lib.history
+        let items = m.lib.liked
         let groups = Dictionary(grouping: items, by: letter)
         let keys = groups.keys.sorted()
         VStack {
-            Picker("", selection: $seg) { Text("אהובים").tag(0); Text("היסטוריה").tag(1) }
-                .pickerStyle(.segmented).padding(.horizontal, 16)
             AviSongsPills(items: items)
             ScrollViewReader { proxy in
                 ZStack(alignment: .leading) {
                     List {
-                        if items.isEmpty { Text(seg == 0 ? "עוד אין שירים אהובים" : "עוד אין היסטוריה").foregroundStyle(.secondary) }
+                        if items.isEmpty { Text("סמן שיר בכוכב והוא יופיע כאן").foregroundStyle(.secondary) }
                         ForEach(keys, id: \.self) { k in
                             Section(k) { ForEach(groups[k] ?? []) { t in TrackRow(t: t, list: [t]) } }.id(k)
                         }
