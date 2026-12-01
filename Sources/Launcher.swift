@@ -97,7 +97,10 @@ struct LauncherView: View {
     private var launcher: some View {
         ZStack(alignment: .top) {
             Color.white.ignoresSafeArea()
-            Circle().fill(T.orange.opacity(0.14)).frame(width: 520, height: 520).offset(x: -170, y: -250).allowsHitTesting(false)
+                .overlay(alignment: .top) {
+                    Circle().fill(T.orange.opacity(0.14)).frame(width: 520, height: 520).offset(x: -170, y: -250).allowsHitTesting(false)
+                }
+                .clipped()
             VStack(spacing: 18) {
                 Text(store.greeting).font(.system(size: 30, weight: .heavy)).foregroundStyle(T.charcoal)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 30)
