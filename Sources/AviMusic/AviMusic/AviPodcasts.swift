@@ -24,6 +24,7 @@ struct PodEpisode: Codable, Identifiable, Hashable {
 
 @MainActor
 final class PodModel: ObservableObject {
+    static let shared = PodModel()
     @Published var subscribed: [PodShow] = []
     @Published var results: [PodShow] = []
     @Published var episodes: [PodEpisode] = []
@@ -149,7 +150,7 @@ struct PodArt: View {
 
 struct PodcastsTab: View {
     @EnvironmentObject var m: AviModel
-    @StateObject private var pod = PodModel()
+    @ObservedObject private var pod = PodModel.shared
     @State private var q = ""
     var body: some View {
         NavigationStack {
