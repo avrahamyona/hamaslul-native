@@ -23,14 +23,10 @@ struct AviSongMenu<MenuLabel: View>: View {
             Button { addSheet = true } label: { Label("הוספה לפלייליסט", systemImage: "music.note.list") }
             Button { m.station(from: t); m.flash("מתחילה תחנה מהשיר") } label: { Label("יצירת תחנה", systemImage: "dot.radiowaves.left.and.right") }
             Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
-            Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
+            Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Text("מעבר לאומן"); Text(t.artist); Image(systemName: "music.mic") }   // G57: artist name as subtitle (ESTIMATE: two Texts render as title + subtitle in a Menu). The album name is not known without a lookup.
+            Button { credits = true } label: { Label("הצגת קרדיטים", systemImage: "info.circle") }   // v4 order: credits right after artist
             Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
             Button { m.addToEnd(t) } label: { Label("הוסף לסוף התור", systemImage: "text.badge.plus") }
-            Button { credits = true } label: { Label("הצגת קרדיטים", systemImage: "info.circle") }
-            Button { AviTaste.mute(t.artist); m.flash("נציע פחות מ\(t.artist)") } label: { Label("פחות הצעות", systemImage: "hand.thumbsdown") }
-            if m.isLiked(t) {
-                Button(role: .destructive) { m.toggleLike(t) } label: { Label("הסרה מהספרייה", systemImage: "trash") }
-            }
             if showExtras {
                 if let onLyrics { Button { onLyrics() } label: { Label("מילים", systemImage: "quote.bubble") } }
                 Menu {
@@ -38,6 +34,10 @@ struct AviSongMenu<MenuLabel: View>: View {
                     if m.sleepAt != nil { Button("בטל טיימר", role: .destructive) { m.setSleep(minutes: nil) } }
                 } label: { Label("טיימר שינה", systemImage: m.sleepAt == nil ? "moon" : "moon.fill") }
             }
+            if m.isLiked(t) {
+                Button(role: .destructive) { m.toggleLike(t) } label: { Label("הסרה מהספרייה", systemImage: "trash") }
+            }
+            Button { AviTaste.mute(t.artist); m.flash("נציע פחות מ\(t.artist)") } label: { Label("פחות הצעות", systemImage: "hand.thumbsdown") }   // v4: last
         } label: { label() }
         .alert("קרדיטים", isPresented: $credits) { Button("סגור", role: .cancel) {} } message: { Text("\(t.title)\n\(t.artist)") }   // we only have title + artist (no label/writers source)
         .sheet(item: $dest) { AviDestSheet(d: $0) }
