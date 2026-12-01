@@ -43,53 +43,7 @@ struct ReleaseShelf: View {
 
 // G41: ArtistView replaced by AviArtistPage.swift (same struct name/signature).
 
-struct AlbumView: View {
-    @EnvironmentObject var m: AviModel
-    @EnvironmentObject private var chrome: AviChromeState
-    let ref: AviAlbumRef
-    @State private var detail: AviAlbumDetail?
-    @State private var failed = false
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                AviScrollProbe()
-                AviCollectionHeader(coverURL: ref.thumb ?? detail?.tracks.first?.thumb,
-                    title: detail?.title ?? ref.title,
-                    subtitle: detail?.artists.joined(separator: ", ") ?? "",
-                    info: [detail?.kind, detail?.year].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
-                    onPlay: { if let d = detail, let f = d.tracks.first { m.play(f, in: d.tracks) } },
-                    onShuffle: { if let d = detail, !d.tracks.isEmpty { let s = d.tracks.shuffled(); m.play(s[0], in: s) } })
-                if let d = detail {
-                    ForEach(Array(d.tracks.enumerated()), id: \.element.id) { i, t in
-                        HStack(spacing: 10) {
-                            Text("\(i + 1)").foregroundStyle(.secondary).frame(width: 26)
-                            Button { m.play(t, in: d.tracks) } label: {
-                                HStack { Text(t.title).foregroundStyle(m.current?.id == t.id ? aviRed : .primary).lineLimit(1); Spacer()
-                                    if t.dur > 0 { Text(String(format: "%d:%02d", t.dur / 60, t.dur % 60)).font(.caption).foregroundStyle(.secondary) } }
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }.padding(.horizontal, 16).padding(.vertical, 4)
-                        Divider().padding(.leading, 52)
-                    }.aviFadeIn()
-                } else if failed {
-                    Text("רשימת השירים לא זמינה כרגע").foregroundStyle(.secondary)
-                } else { ProgressView() }
-            }
-            .padding(.vertical, 16).padding(.bottom, 90)
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .aviTracksScroll(chrome)
-        .task {
-            AviVisits.shared.record(ref)      // G47: albums he opened feed the "עוד כמו" rows
-            for attempt in 0..<3 {            // the catalogue source rate-limits; retry before giving up
-                if let d = await AviAPI.album(ref.id) { detail = d; return }
-                try? await Task.sleep(nanoseconds: UInt64(1_000_000_000 * (attempt + 1)))
-            }
-            failed = true
-        }
-    }
-}
+// G53: AlbumView lives in AviAlbumPage.swift.
 
 extension View {
     func aviDestinations() -> some View {
