@@ -144,7 +144,7 @@ struct AviAlbumShelf: View {
                                         Cover(url: a.thumb, size: 155)
                                         Text(a.title).font(.system(size: 14)).lineLimit(1).frame(width: 155, alignment: .leading)
                                         Text(a.artistName).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 155, alignment: .leading)
-                                    }
+                                    }.aviZoomSource(id: "album-\(a.id)")   // G61: card-to-page zoom (destination in aviDestinations)
                                 }.buttonStyle(.aviPress)
                             }
                         }.padding(.horizontal, 20)
@@ -162,7 +162,7 @@ struct AviAlbumListPage: View {
         List(items) { a in
             NavigationLink(value: a) {
                 HStack(spacing: 12) {
-                    Cover(url: a.thumb, size: 56)
+                    Cover(url: a.thumb, size: 56).aviZoomSource(id: "album-\(a.id)")   // G61
                     VStack(alignment: .leading, spacing: 2) { Text(a.title).font(.system(size: 16, weight: .semibold)).lineLimit(1); Text(a.artistName).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
@@ -255,7 +255,7 @@ struct AviItemRow: View {
             VStack(alignment: .leading, spacing: 12) {
                 AviLinkHeader(title: title, items: list)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 13) { ForEach(aviRecolor(list)) { it in NavigationLink { AviItemListPage(item: it) } label: { AviBigCard(item: it) }.buttonStyle(.aviPress) } }
+                    HStack(spacing: 13) { ForEach(aviRecolor(list)) { it in NavigationLink { AviItemListPage(item: it).aviZoomDestination(id: "mix-\(it.id)") } label: { AviBigCard(item: it).aviZoomSource(id: "mix-\(it.id)") }.buttonStyle(.aviPress) } }   // G61: card-to-page zoom
                         .padding(.horizontal, 20)
                 }
             }.aviFadeIn()
