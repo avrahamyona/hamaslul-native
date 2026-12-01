@@ -31,6 +31,9 @@ struct LauncherView: View {
             } else if shot == "player" || shot == "playerpop" {
                 // CI only: the full player with a sample paused song ("playerpop" also opens the artist pop-over).
                 AviPlayerShot().environmentObject(avi).environment(\.layoutDirection, .rightToLeft)
+            } else if shot == "queue" {
+                // CI only: the queue page with a sample queue (G63).
+                AviQueueShot().environmentObject(avi).environment(\.layoutDirection, .rightToLeft)
             } else if shot == "menu" {
                 // Static replica of the G5 TrackRow menu items: a Menu cannot be forced open
                 // without a tap, so this lists the same labels/icons for visual verification only.
@@ -188,6 +191,20 @@ struct AviPlayerShot: View {
         FullPlayer()
             .onAppear {
                 m.queue = [AviTrack(id: "fIxoDIR8JNk", title: "שיר לבדיקה", artist: "אייל גולן", dur: 214)]
+                m.index = 0
+            }
+    }
+}
+
+struct AviQueueShot: View {
+    @EnvironmentObject var m: AviModel
+    var body: some View {
+        QueueView()
+            .onAppear {
+                m.queue = [AviTrack(id: "fIxoDIR8JNk", title: "שיר לבדיקה", artist: "אייל גולן", dur: 214),
+                           AviTrack(id: "a1", title: "השיר הבא", artist: "עומר אדם", dur: 200),
+                           AviTrack(id: "a2", title: "שיר שלישי", artist: "נועה קירל", dur: 190),
+                           AviTrack(id: "a3", title: "שיר רביעי", artist: "סטטיק ובן אל", dur: 180)]
                 m.index = 0
             }
     }
