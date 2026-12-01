@@ -35,6 +35,8 @@ struct AviRoot: View {
         }
         .environmentObject(chrome)
         .animation(.easeInOut(duration: 0.2), value: tab)
+        // G63: "הוספת שירים לתור" in the queue closes the player and lands on the search tab
+        .onReceive(NotificationCenter.default.publisher(for: .aviOpenSearch)) { _ in showFull = false; tab = 4 }
     }
 
     private var customRoot: some View {
@@ -493,49 +495,7 @@ struct MiniPlayer: View {
 }
 
 
-struct QueueView: View {
-    @EnvironmentObject var m: AviModel
-    @State private var confirmClear = false
-    @State private var editing = false
-    // G45: queue like Apple Music (OBSERVED 19:42): mode chips on top (shuffle, repeat), "תור" + clear, rows with drag handles,
-    // "autoplay" section (the songs that were auto-added after the current one). Uncompiled.
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 8) {
-                HStack(spacing: 12) {
-                    Button { m.toggleShuffle() } label: { Image(systemName: "shuffle").chipIcon(active: m.shuffleOn) }
-                    Button { m.cycleRepeat() } label: { Image(systemName: m.repeatMode == .one ? "repeat.1" : "repeat").chipIcon(active: m.repeatMode != .off) }
-                    Spacer()
-                }.padding(.horizontal, 20).padding(.top, 4)
-                List {
-                    ForEach(Array(m.queue.enumerated()), id: \.offset) { i, t in
-                        Button { m.jump(to: i) } label: {
-                            HStack { Art(t: t, size: 44)
-                                VStack(alignment: .leading) { Text(t.title).foregroundStyle(i == m.index ? aviRed : .primary).lineLimit(1); Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                                Spacer()
-                                if i == m.index { Image(systemName: "speaker.wave.2.fill").foregroundStyle(aviRed) }
-                            }
-                        }.buttonStyle(.plain)
-                        .deleteDisabled(i == m.index)
-                    }
-                    .onMove { m.moveQueue(from: $0, to: $1) }
-                    .onDelete { m.removeFromQueue(at: $0) }
-                }
-                .environment(\.editMode, .constant(.active))   // drag handles always visible, like Apple
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("ניקוי") { confirmClear = true }.tint(aviRed).disabled(m.queue.count <= 1) }
-            }
-            .confirmationDialog("לנקות את התור?", isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("נקה תור", role: .destructive) { m.clearQueue() }
-                Button("ביטול", role: .cancel) {}
-            }
-            .listStyle(.plain).navigationTitle("תור").navigationBarTitleDisplayMode(.inline)
-        }
-        .environment(\.layoutDirection, .rightToLeft)
-    }
-}
-
+// G63: QueueView moved to AviQueue.swift - an Apple-style page over the player (user approved the mock 00:18).
 private extension Image {
     func chipIcon(active: Bool) -> some View {
         self.font(.system(size: 16, weight: .semibold))
