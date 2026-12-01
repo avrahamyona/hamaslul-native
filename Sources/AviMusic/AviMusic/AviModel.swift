@@ -219,6 +219,16 @@ final class AviModel: ObservableObject {
                 chosen = a
             }
             asset = chosen ?? AVURLAsset(url: AviAPI.audioURL(t.id))
+            // playback-resilience.js coldNote: a cold song can take several seconds - say so
+            // after 2.5 s instead of looking frozen. Cleared by the readyToPlay branch
+            // (message = nil) or by failed(). Never overwrites the retry message.
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard let self, !Task.isCancelled else { return }
+                if self.loading, self.current?.id == t.id, self.position < 0.2, self.message == nil {
+                    self.message = "טוען שיר חדש..."
+                }
+            }
             guard self.current?.id == t.id else { return }
             let item = AVPlayerItem(asset: asset)
             self.player.replaceCurrentItem(with: item)
