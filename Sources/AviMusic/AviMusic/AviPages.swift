@@ -171,6 +171,8 @@ struct AviSearchB: View {
     @State private var albums: [AviAlbumRef] = []
     @State private var busy = false
     @State private var searched = false
+    @State private var lyricHits: [AviLyricHit] = []
+    @State private var lyricQuery = ""
 
     var body: some View {
         NavigationStack {
@@ -188,6 +190,33 @@ struct AviSearchB: View {
                         }.buttonStyle(.plain)
                     }
                     ReleaseShelf(title: "אלבומים", items: albums)
+                    if !lyricHits.isEmpty {
+                        Text("שירים לפי מילים").font(.title3.bold()).padding(.horizontal, 16)
+                        ForEach(Array(lyricHits.enumerated()), id: \.offset) { _, h in
+                            Button {
+                                Task {
+                                    if let t = await AviLyricSearch.resolveTrack(h, known: m.lib.history + m.queue) {
+                                        m.play(t)
+                                    } else {
+                                        m.flash("לא נמצאה התאמת שיר מאומתת")
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "quote.bubble.fill")
+                                        .font(.system(size: 17)).foregroundStyle(.white)
+                                        .frame(width: 44, height: 44)
+                                        .background(aviRed.opacity(0.85)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(h.title).font(.headline).foregroundStyle(.primary)
+                                        Text(h.artist).font(.caption).foregroundStyle(.secondary)
+                                        lyricSnippet(h.line, query: lyricQuery).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                    Spacer()
+                                }.padding(.horizontal, 16).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
                     if !songs.isEmpty {
                         Text("שירים").font(.title3.bold()).padding(.horizontal, 16)
                         ForEach(songs) { t in TrackRow(t: t, list: [t]).padding(.horizontal, 16) }
@@ -213,11 +242,27 @@ struct AviSearchB: View {
                     async let a = AviAPI.searchArtists(s)
                     async let b = AviAPI.searchAlbums(s)
                     async let c = AviAPI.search(s)
+                    async let d = AviLyricSearch.search(s, history: m.lib.history)
                     artists = await a; albums = await b; songs = await c
+                    lyricHits = AviSearchRank.gateLyrics(await d, songs: songs, query: s)
+                    lyricQuery = s
                     busy = false
                 }
             }
             .aviDestinations()
         }
     }
+}
+
+// Lyric-hit snippet: bolds words that lyricMatch counts as anchors (lyricWords), as in the
+// approved mock's bolded snippet. Pure presentation; scoring stays in AviLyricSearch.
+private func lyricSnippet(_ line: String, query: String) -> Text {
+    let anchors = Set(AviLyricSearch.lyricWords(query))
+    let words = line.split(separator: " ").map(String.init)
+    var out = Text("")
+    for (i, w) in words.enumerated() {
+        out = out + (i > 0 ? Text(" ") : Text(""))
+        out = out + (anchors.contains(AviLyrics.normTxt(w)) ? Text(w).bold() : Text(w))
+    }
+    return out
 }
