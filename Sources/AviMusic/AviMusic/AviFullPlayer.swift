@@ -75,15 +75,25 @@ struct FullPlayer: View {
                     HStack(alignment: .center, spacing: 18) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.system(size: 20, weight: .bold)).foregroundStyle(fg).lineLimit(1).id("ttl-\(t.id)").transition(.opacity)
-                            Text(t.artist).font(.system(size: 17)).foregroundStyle(sub).lineLimit(1)
+                            Menu {
+                            Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
+                            Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
+                            } label: { Text(t.artist).font(.system(size: 17)).foregroundStyle(sub).lineLimit(1) }
                         }
                         Spacer(minLength: 8)
                         Button { m.toggleLike(t) } label: {
                             AviStarIcon(on: m.isLiked(t)).font(.system(size: 19, weight: .medium)).foregroundStyle(fg)
                         }
                         Menu {
-                            Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
-                            Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
+                            Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהספריה" : "הוסף לספריה", systemImage: m.isLiked(t) ? "minus.circle" : "plus") }
+                            Menu {
+                                ForEach(m.lib.playlists) { p in Button(p.name) { m.add(t, toPlaylist: p.id) } }
+                            } label: { Label("הוסף לפלייליסט", systemImage: "music.note.list") }
+                            Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
+                            Button { m.addToEnd(t) } label: { Label("הוסף לסוף התור", systemImage: "text.badge.plus") }
+                            Button { m.station(from: t); m.flash("מתחילה תחנה מהשיר") } label: { Label("יצירת תחנה", systemImage: "dot.radiowaves.left.and.right") }
+                            Button { showLyrics = true } label: { Label("מילים", systemImage: "quote.bubble") }
+                            ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(t.id)")!, subject: Text(t.title), message: Text("\(t.title) · \(t.artist)")) { Label("שיתוף שיר", systemImage: "square.and.arrow.up") }
                             Menu {
                                 ForEach([15, 30, 60], id: \.self) { mins in Button("\(mins) דקות") { m.setSleep(minutes: mins) } }
                                 if m.sleepAt != nil { Button("בטל טיימר", role: .destructive) { m.setSleep(minutes: nil) } }
