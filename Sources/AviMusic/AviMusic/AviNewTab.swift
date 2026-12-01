@@ -36,7 +36,7 @@ struct AviNewHero: View {
                             Text([hero.artistName, hero.year].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 15)).foregroundStyle(.white.opacity(0.8))
                         }.padding(16)
                     }.frame(height: 340).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.aviPress).aviFadeIn()
             }
             ReleaseShelf(title: "יצאו לאחרונה מהאמנים שלך", items: Array(vm.items.dropFirst()))
             if vm.busy { ProgressView().frame(maxWidth: .infinity) }
