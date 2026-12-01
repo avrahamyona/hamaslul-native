@@ -4,6 +4,7 @@ struct Cover: View {
     let url: URL?
     var size: CGFloat
     var round = false
+    var drift = false   // G62: slow Ken Burns pan+zoom inside the frame (home/search cards; user 00:08)
     var body: some View {
         AsyncImage(url: url) { ph in
             switch ph {
@@ -11,6 +12,7 @@ struct Cover: View {
             default: AviTheme.placeholder.overlay(Image(systemName: round ? "person.fill" : "square.stack").foregroundStyle(.secondary))
             }
         }
+        .aviDrift(active: drift)
         .frame(width: size, height: size).clipped()
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous)))
     }
@@ -28,7 +30,7 @@ struct ReleaseShelf: View {
                         ForEach(items) { a in
                             NavigationLink(value: a) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Cover(url: a.thumb, size: 150)
+                                    Cover(url: a.thumb, size: 150, drift: true)
                                     Text(a.title).font(.footnote).lineLimit(2).frame(width: 150, alignment: .leading)
                                     Text(a.year.isEmpty ? a.artistName : a.year).font(.caption2).foregroundStyle(.secondary)
                                 }
