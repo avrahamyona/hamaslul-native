@@ -17,7 +17,7 @@ enum AviPreload {
     /// the site's resolveAudioUrl); on-device extraction stays a fresh fallback so preload
     /// does not double Innertube traffic.
     static func prepare(_ id: String) {
-        guard !id.isEmpty, !inflight.contains(id) else { return }
+        guard AviWorkers.isHealthy, !id.isEmpty, !inflight.contains(id) else { return }   // G68: no warming through a sick worker
         if let e = entries[id], Date().timeIntervalSince(e.at) < validity { return }
         inflight.insert(id)
         Task {
