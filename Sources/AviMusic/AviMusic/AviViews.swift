@@ -12,10 +12,9 @@ struct AviRoot: View {
         TabView(selection: $tab) {
             AviHome(onExit: onExit).tabItem { Label("בית", systemImage: "house.fill") }.tag(0)
             AviBrowse().tabItem { Label("חדש", systemImage: "square.grid.2x2.fill") }.tag(1)
-            AviRadio().tabItem { Label("רדיו", systemImage: "dot.radiowaves.left.and.right") }.tag(2)
+            PodcastsTab().tabItem { Label("פודקאסטים", systemImage: "mic.fill") }.tag(2)
             AviLibraryView().tabItem { Label("ספריה", systemImage: "music.note.list") }.tag(3)
             AviSearchB().tabItem { Label("חיפוש", systemImage: "magnifyingglass") }.tag(4)
-            PodcastsTab().tabItem { Label("פודקאסטים", systemImage: "mic.fill") }.tag(5)
         }
         .tint(aviRed)
         .safeAreaInset(edge: .bottom, spacing: 0) {
