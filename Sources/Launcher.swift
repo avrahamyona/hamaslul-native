@@ -22,6 +22,23 @@ struct LauncherView: View {
                         s.add(2640, artist: "אייל גולן"); s.add(1530, artist: "עומר אדם"); s.add(720, artist: "נועה קירל")
                         s.flush()
                     }
+            } else if shot == "menu" {
+                // Static replica of the G5 TrackRow menu items: a Menu cannot be forced open
+                // without a tap, so this lists the same labels/icons for visual verification only.
+                NavigationStack {
+                    List {
+                        Label("אהבתי", systemImage: "heart")
+                        Label("נגן הבא", systemImage: "text.insert")
+                        Label("יצירת תחנה", systemImage: "dot.radiowaves.left.and.right")
+                        Label("מעבר לאומן", systemImage: "music.mic")
+                        Label("מעבר לאלבום", systemImage: "square.stack")
+                        Label("הוסף לסוף התור", systemImage: "text.badge.plus")
+                        Label("שתף", systemImage: "square.and.arrow.up")
+                        Label("הוסף לפלייליסט", systemImage: "music.note.list")
+                    }
+                    .navigationTitle("תפריט שיר (G5)")
+                }
+                .environment(\.layoutDirection, .rightToLeft)
             } else {
                 ZStack {
                     switch space {
@@ -56,6 +73,10 @@ struct LauncherView: View {
         case "error":
             avi.queue = [AviTrack(id: "bad-id", title: "שיר לבדיקה", artist: "אייל גולן", dur: 214)]
             avi.index = 0; avi.message = "השיר לא זמין כרגע"
+            tab = 0
+        case "toast":
+            avi.queue = [AviTrack(id: "fIxoDIR8JNk", title: "שיר לבדיקה", artist: "אייל גולן", dur: 214)]
+            avi.index = 0; avi.toast = "נוסף לסוף התור"
             tab = 0
         default: return
         }
