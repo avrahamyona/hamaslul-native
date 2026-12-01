@@ -62,10 +62,9 @@ struct LauncherView: View {
         switch shot {
         case "home": tab = 0
         case "browse": tab = 1
-        case "radio": tab = 2
+        case "podcasts": tab = 2
         case "library": tab = 3
         case "search": tab = 4
-        case "podcasts": tab = 5
         case "loading":
             avi.queue = [AviTrack(id: "fIxoDIR8JNk", title: "שיר לבדיקה", artist: "אייל גולן", dur: 214)]
             avi.index = 0; avi.loading = true
