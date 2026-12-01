@@ -1,0 +1,306 @@
+import SwiftUI
+
+// G47: home data rows 3, 5, 8-16 + album-visit tracking + artist auto-star (spec 19:29-19:38, mock v6 approved 19:38).
+// Uncompiled, nothing device-verified. EVERY row here is built from what the app has: this phone's listening stats/history,
+// starred artists, and the catalogue calls already used elsewhere. Where Apple has editorial or server-side data (fans-also-like,
+// trending, Replay), the row is an APPROXIMATION and the code comment says so. Rows rotate daily (seeded by the date).
+
+enum AviDaily {
+    static var day: Int { Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0 }
+    /// Same order all day, different tomorrow. Seeded SplitMix64.
+    static func shuffled<T>(_ a: [T], salt: Int = 0) -> [T] {
+        var s = UInt64(truncatingIfNeeded: day &* 2654435761 &+ salt &* 40503)
+        func next() -> UInt64 { s &+= 0x9E3779B97F4A7C15; var z = s; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) }
+        var r = a
+        if r.count > 1 { for i in stride(from: r.count - 1, to: 0, by: -1) { r.swapAt(i, Int(next() % UInt64(i + 1))) } }
+        return r
+    }
+}
+
+// Albums he opened by choice (for the two "עוד כמו" rows). Recorded when an album page opens. Newest first, max 20.
+@MainActor final class AviVisits: ObservableObject {
+    static let shared = AviVisits()
+    @Published private(set) var albums: [AviAlbumRef] = []
+    private let key = "aviVisitedAlbums"
+    private init() {
+        if let d = UserDefaults.standard.data(forKey: key), let v = try? JSONDecoder().decode([AviStarAlbum].self, from: d) {
+            albums = v.map { AviAlbumRef(id: $0.id, title: $0.title, thumb: $0.thumb.flatMap(URL.init(string:)), artistName: $0.artistName, year: $0.year, kind: $0.kind) }
+        }
+    }
+    func record(_ a: AviAlbumRef) {
+        guard !a.artistName.isEmpty else { return }
+        albums.removeAll { $0.id == a.id }; albums.insert(a, at: 0); albums = Array(albums.prefix(20))
+        let enc = albums.map { AviStarAlbum(id: $0.id, title: $0.title, thumb: $0.thumb?.absoluteString, artistName: $0.artistName, year: $0.year, kind: $0.kind) }
+        if let d = try? JSONEncoder().encode(enc) { UserDefaults.standard.set(d, forKey: key) }
+    }
+}
+
+// Artist with more than 1 hour of cumulative listening (all months in AviStats) is starred automatically, once.
+// "Once" = remembered by name, so if he un-stars the artist it does not come back. Artist only; a song above 30 min is starred too (user 19:53, see checkSongs).
+@MainActor final class AviAutoStar {
+    static let shared = AviAutoStar()
+    private let key = "aviAutoStarDone"
+    private var busy = false
+    weak var model: AviModel?                 // set by the home screen; songs are starred through it
+    private let songKey = "aviAutoStarSongsDone"
+    /// Song above 30 minutes of cumulative listening (all months) is starred once; un-starring sticks (user 19:53).
+    private func checkSongs() {
+        guard let model else { return }
+        var secs: [String: Double] = [:]; var info: [String: AviStats.SongStat] = [:]
+        for (_, months) in AviStats.shared.songs { for (id, st) in months { secs[id, default: 0] += st.seconds; info[id] = st } }
+        var done = Set(UserDefaults.standard.stringArray(forKey: songKey) ?? [])
+        var changed = false
+        for (id, sec) in secs where sec >= 1800 && !done.contains(id) {
+            guard let st = info[id] else { continue }
+            let t = AviTrack(id: id, title: st.title, artist: st.artist)
+            if !model.isLiked(t) { model.toggleLike(t) }
+            done.insert(id); changed = true
+        }
+        if changed { UserDefaults.standard.set(Array(done), forKey: songKey) }
+    }
+    func check() {
+        checkSongs()
+        guard !busy else { return }
+        var total: [String: Double] = [:]
+        for (_, m) in AviStats.shared.artists { for (a, s) in m { total[a, default: 0] += s } }
+        var done = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let due = total.filter { $0.value >= 3600 && !done.contains($0.key) }.map { $0.key }
+        guard !due.isEmpty else { return }
+        busy = true
+        Task {
+            for name in due {
+                let want = AviAPI.norm(name)
+                if let a = await AviAPI.searchArtists(name).prefix(5).first(where: { AviAPI.norm($0.name) == want }) {
+                    if !AviStarStore.shared.isStarred(a) { AviStarStore.shared.toggle(a) }
+                    done.insert(name)                      // only when an exact artist was found; otherwise retry later
+                }
+            }
+            UserDefaults.standard.set(Array(done), forKey: key)
+            busy = false
+        }
+    }
+}
+
+enum AviHomeSeeds {
+    /// Artists by taste weight: listening seconds + starred artists + starred songs (AviTaste, G48).
+    @MainActor static func topArtists(liked: [AviTrack] = []) -> [String] { AviTaste.topArtists(liked: liked) }
+    static func artist(_ name: String) async -> AviArtist? {
+        let want = AviAPI.norm(name)
+        return await AviAPI.searchArtists(name).prefix(5).first { AviAPI.norm($0.name) == want }
+    }
+    /// APPROXIMATION of "fans of X also like": one album from each similar artist (catalogue "similar artists").
+    static func albumsLike(_ name: String) async -> [AviAlbumRef] {
+        guard let a = await artist(name) else { return [] }
+        let sim = Array(await AviAPI.similarArtists(a.id).prefix(8))
+        return await withTaskGroup(of: (Int, AviAlbumRef?).self) { g in
+            for (i, s) in sim.enumerated() { g.addTask { (i, await AviAPI.releases(s.id).first { $0.kind == "album" }) } }
+            var out: [(Int, AviAlbumRef)] = []
+            for await (i, r) in g { if let r { out.append((i, r)) } }
+            return out.sorted { $0.0 < $1.0 }.map { $0.1 }
+        }
+    }
+    /// Newest release (by year only; no day in the data) of each given artist.
+    static func newest(_ names: [String]) async -> [AviAlbumRef] {
+        await withTaskGroup(of: AviAlbumRef?.self) { g in
+            for n in names { g.addTask { guard let a = await artist(n) else { return nil }; return await AviAPI.releases(a.id).first } }
+            var out: [AviAlbumRef] = []
+            for await r in g { if let r { out.append(r) } }
+            return out.sorted { $0.year > $1.year }
+        }
+    }
+    /// More albums from artists he listens to (the second-newest and older ones, so it differs from the "new" row).
+    static func more(_ names: [String]) async -> [AviAlbumRef] {
+        await withTaskGroup(of: [AviAlbumRef].self) { g in
+            for n in names { g.addTask { guard let a = await artist(n) else { return [] }; return Array(await AviAPI.releases(a.id).filter { $0.kind == "album" }.dropFirst().prefix(2)) } }
+            var out: [AviAlbumRef] = []
+            for await r in g { out.append(contentsOf: r) }
+            return out
+        }
+    }
+}
+
+// Square album shelf (square = album). Header arrow opens the shelf as a list.
+struct AviAlbumShelf: View {
+    let title: String
+    let load: () async -> [AviAlbumRef]
+    @State private var items: [AviAlbumRef] = []
+    @State private var done = false
+    var body: some View {
+        Group {
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink { AviAlbumListPage(title: title, items: items) } label: {
+                        HStack(spacing: 4) {
+                            Text(title).font(.system(size: 22, weight: .bold))
+                            Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(.secondary)
+                            Spacer()
+                        }.padding(.horizontal, 20).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(items) { a in
+                                NavigationLink(value: a) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Cover(url: a.thumb, size: 155)
+                                        Text(a.title).font(.system(size: 14)).lineLimit(1).frame(width: 155, alignment: .leading)
+                                        Text(a.artistName).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 155, alignment: .leading)
+                                    }
+                                }.buttonStyle(.aviPress)
+                            }
+                        }.padding(.horizontal, 20)
+                    }
+                }.aviFadeIn()
+            }
+        }
+        .task { guard !done else { return }; done = true; items = await load() }
+    }
+}
+
+struct AviAlbumListPage: View {
+    let title: String; let items: [AviAlbumRef]
+    var body: some View {
+        List(items) { a in
+            NavigationLink(value: a) {
+                HStack(spacing: 12) {
+                    Cover(url: a.thumb, size: 56)
+                    VStack(alignment: .leading, spacing: 2) { Text(a.title).font(.system(size: 16, weight: .semibold)).lineLimit(1); Text(a.artistName).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1) }
+                }
+            }
+        }.listStyle(.plain).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// Rows 3 and 5: "עוד כמו <album>" for an album he opened. Hidden until he has opened albums. slot 0 and 1 use different albums.
+struct AviMoreLikeRow: View {
+    let slot: Int
+    @ObservedObject private var visits = AviVisits.shared
+    var body: some View {
+        let list = AviDaily.shuffled(visits.albums, salt: 3)
+        if list.indices.contains(slot) {
+            let a = list[slot]
+            AviAlbumShelf(title: "עוד כמו \(a.title)") { await AviHomeSeeds.albumsLike(a.artistName) }.id(a.id)
+        }
+    }
+}
+
+// Rows 9 and 11: "מעריצי X אוהבים גם". X = one of his top artists, different for slot 0/1, rotating daily.
+struct AviFansRow: View {
+    @EnvironmentObject var m: AviModel
+    let slot: Int
+    @ObservedObject private var stats = AviStats.shared
+    @ObservedObject private var stars = AviStarStore.shared
+    var body: some View {
+        let names = Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(6))
+        let rot = AviDaily.shuffled(names, salt: 5)
+        if rot.indices.contains(slot) {
+            AviAlbumShelf(title: "מעריצי \(rot[slot]) אוהבים גם") { await AviHomeSeeds.albumsLike(rot[slot]) }.id(rot[slot])
+        }
+    }
+}
+
+// Row 8: new items from his artists (newest by YEAR; the catalogue has no day).
+struct AviNewItemsRow: View {
+    @EnvironmentObject var m: AviModel
+    @ObservedObject private var stars = AviStarStore.shared
+    var body: some View {
+        let names = Array(AviDaily.shuffled(Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(10)), salt: 8).prefix(8))
+        if !names.isEmpty { AviAlbumShelf(title: "חדש") { await AviHomeSeeds.newest(names) }.id(names.joined()) }
+    }
+}
+
+// Row 13: more albums from his artists.
+struct AviMoreFromRow: View {
+    @EnvironmentObject var m: AviModel
+    @ObservedObject private var stars = AviStarStore.shared
+    var body: some View {
+        let names = Array(AviDaily.shuffled(Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(10)), salt: 13).prefix(5))
+        if !names.isEmpty { AviAlbumShelf(title: "עוד מהאמנים שלך") { AviDaily.shuffled(await AviHomeSeeds.more(names), salt: 14) }.id(names.joined()) }
+    }
+}
+
+// Row 10: favourite artists (starred, including auto-starred). Circle = artist. Tapping the photo plays a random mix of the artist at once.
+struct AviFavArtistsRow: View {
+    @EnvironmentObject var m: AviModel
+    @ObservedObject private var stars = AviStarStore.shared
+    var body: some View {
+        if !stars.artists.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack { Text("האמנים האהובים עליך").font(.system(size: 22, weight: .bold)); Spacer() }.padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(stars.artistValues) { a in
+                            Button {
+                                Task {
+                                    let key = AviAPI.norm(a.name)
+                                    let l = await AviAPI.search(a.name).filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }.shuffled()
+                                    if let f = l.first { m.play(f, in: Array(l.prefix(30))) } else { m.flash("לא נמצאו שירים לאמן") }
+                                }
+                            } label: {
+                                VStack(spacing: 6) { Cover(url: a.avatar, size: 130, round: true); Text(a.name).font(.system(size: 14)).lineLimit(1).frame(width: 130) }
+                            }.buttonStyle(.aviPress)
+                        }
+                    }.padding(.horizontal, 20)
+                }
+            }.aviFadeIn()
+        }
+    }
+}
+
+// Generic big-card row (same card as rows 1/4). Items rotate daily.
+struct AviItemRow: View {
+    let title: String; let items: [AviShelfItem]
+    var body: some View {
+        let list = AviDaily.shuffled(items, salt: title.count)
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                AviLinkHeader(title: title, items: list)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 13) { ForEach(list) { it in NavigationLink { AviItemListPage(item: it) } label: { AviBigCard(item: it) }.buttonStyle(.aviPress) } }
+                        .padding(.horizontal, 20)
+                }
+            }.aviFadeIn()
+        }
+    }
+}
+
+// Row 12: Replay. APPROXIMATION: his most-played songs on THIS phone since the app started counting (all months), not Apple's yearly Replay.
+struct AviReplayRow: View {
+    @ObservedObject private var stats = AviStats.shared
+    private var tracks: [AviTrack] {
+        var agg: [String: AviStats.SongStat] = [:]
+        for months in stats.songs.values { for (id, s) in months {
+            var x = agg[id] ?? AviStats.SongStat(title: s.title, artist: s.artist, seconds: 0, plays: 0); x.seconds += s.seconds; x.plays += s.plays; agg[id] = x } }
+        let top = agg.sorted { $0.value.plays != $1.value.plays ? $0.value.plays > $1.value.plays : $0.value.seconds > $1.value.seconds }.prefix(30)
+        return top.map { AviTrack(id: $0.key, title: $0.value.title, artist: $0.value.artist) }
+    }
+    var body: some View {
+        if tracks.count >= 5 {
+            AviItemRow(title: "הפעלה חוזרת", items: [AviShelfItem(title: "Replay", artists: Array(Set(tracks.map { $0.artist })).prefix(8).map { $0 }, hue: [Color(hex: 0xF28C28), Color(hex: 0x7A3AD9)], tracks: tracks)])
+        }
+    }
+}
+
+// Rows 14-16: query-based cards. 14 trending in Israel and 15 per-genre playlists are APPROXIMATIONS (piped search, no chart source);
+// 16 picks a mood by time of day (there is no "last hour" mood data).
+enum AviQueryRows {
+    static var trending: [AviShelfItem] {
+        [AviShelfItem(title: "להיטים חדשים", artists: ["ישראל"], hue: [Color(hex: 0xE8602C), Color(hex: 0xF0476A)], query: "להיטים חדשים ישראל 2026"),
+         AviShelfItem(title: "השבוע בישראל", artists: ["ישראל"], hue: [Color(hex: 0x2E7BD9), Color(hex: 0x6A2BFF)], query: "שירים חדשים השבוע ישראל")]
+    }
+    static var genres: [AviShelfItem] {
+        [AviShelfItem(title: "ים תיכוני", artists: ["אייל גולן", "משה פרץ"], hue: [Color(hex: 0xC9892E), Color(hex: 0xD9482E)], query: "פופ ים תיכוני להיטים"),
+         AviShelfItem(title: "מזרחית", artists: ["עומר אדם", "זהבה בן"], hue: [Color(hex: 0xE8602C), Color(hex: 0xC93A7A)], query: "מוזיקה מזרחית להיטים"),
+         AviShelfItem(title: "פופ ישראלי", artists: ["נועה קירל", "סטטיק ובן אל"], hue: [Color(hex: 0xF0476A), Color(hex: 0xFF9AA8)], query: "פופ ישראלי להיטים"),
+         AviShelfItem(title: "רוק ישראלי", artists: ["שלמה ארצי", "אריק איינשטיין"], hue: [Color(hex: 0x1E9A9A), Color(hex: 0x2E7BD9)], query: "רוק ישראלי קלאסי"),
+         AviShelfItem(title: "חסידי", artists: ["מרדכי בן דוד"], hue: [Color(hex: 0x6A2BFF), Color(hex: 0x2E7BD9)], query: "שירים חסידיים")]
+    }
+    static var byHour: [AviShelfItem] {
+        let h = Calendar.current.component(.hour, from: Date())
+        switch h {
+        case 5..<11: return [AviShelfItem(title: "בוקר טוב", artists: ["שירים שמחים"], hue: [Color(hex: 0xFFB000), Color(hex: 0xFF5A6E)], query: "שירים שמחים לבוקר")]
+        case 11..<17: return [AviShelfItem(title: "לדרך", artists: ["שירים לנסיעה"], hue: [Color(hex: 0x2EA86B), Color(hex: 0x1E9A9A)], query: "שירים לנסיעה")]
+        case 17..<22: return [AviShelfItem(title: "ערב רגוע", artists: ["שירים רגועים"], hue: [Color(hex: 0x7A3AD9), Color(hex: 0xC93A7A)], query: "שירי ערב רגועים")]
+        default: return [AviShelfItem(title: "לפני השינה", artists: ["שירים שקטים"], hue: [Color(hex: 0x1F2430), Color(hex: 0x2E7BD9)], query: "שירים רגועים לפני השינה")]
+        }
+    }
+}
