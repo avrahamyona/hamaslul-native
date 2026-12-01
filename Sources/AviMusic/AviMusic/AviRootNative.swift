@@ -39,17 +39,16 @@ struct AviNativeMini: View {
                 Button(action: open) {
                     HStack(spacing: 10) {
                         Art(t: t, size: 36)
-                        if placement != .inline {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(t.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                Text(t.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                            }
+                        VStack(alignment: .leading, spacing: 0) {       // G49: title and artist also in the collapsed (inline) mini, as in the 20:21 video
+                            Text(t.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            Text(t.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
+                // G49: order as in the 20:21 video: next sits next to the title, play is the left-most. Collapsed: play only.
+                if placement != .inline { Button { m.next() } label: { Image(systemName: "forward.fill") } }
                 Button { m.toggle() } label: { Image(systemName: m.isPlaying ? "pause.fill" : "play.fill") }
-                Button { m.next() } label: { Image(systemName: "forward.fill") }
             }.padding(.horizontal, 14)
         }
     }
