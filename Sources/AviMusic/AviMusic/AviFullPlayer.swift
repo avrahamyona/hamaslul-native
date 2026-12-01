@@ -229,7 +229,7 @@ struct FullPlayer: View {
         .onChange(of: m.current?.id) { _ in if let t = m.current { withAnimation(.easeInOut(duration: 0.3)) { tint.load(t) } } }
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.colorScheme, .dark)   // G60: always dark, white text
-        .sheet(isPresented: $showQueue) { QueueView().presentationDragIndicator(.visible) }
+        .fullScreenCover(isPresented: $showQueue) { QueueView() }   // G63: the queue is a page over the player (Apple, OBSERVED ab8bfd06), not a sheet
         .sheet(isPresented: $showLyrics) { LyricsView().presentationDragIndicator(.visible) }
         .sheet(item: $dest) { AviDestSheet(d: $0) }
     }
