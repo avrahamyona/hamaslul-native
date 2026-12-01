@@ -54,6 +54,7 @@ final class AviModel: ObservableObject {
     private var endObs: NSObjectProtocol?
     private var statusObs: NSKeyValueObservation?
     private var retries = 0
+    var pauseAfterLoad: Double?   // cold-start resume: AviResume.swift arms this before load(); internal (not private) so the extension can set it
 
     var current: AviTrack? { queue.indices.contains(index) ? queue[index] : nil }
 
@@ -74,8 +75,10 @@ final class AviModel: ObservableObject {
                 if self.isPlaying && !self.loading { AviStats.shared.tickSong(position: self.position, track: self.current) }
                 if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 { self.duration = d }
                 self.updateNowPlayingTime()
+                self.captureResume()   // app.js captureResume: throttled internally to one write per 5 s
             }
         }
+        restoreResumeIfNeeded()   // app.js: cold-start resume - the saved point waits paused, tap to continue
     }
     private func save() {
         if let d = try? JSONEncoder().encode(lib) { try? d.write(to: libURL, options: .atomic) }
@@ -188,7 +191,7 @@ final class AviModel: ObservableObject {
     }
     private var loader: YTLoader?
     // attempt 0: on-device extraction (the phone's own IP is not bot-blocked); 1: worker; 2: device again; 3: worker.
-    private func load(_ t: AviTrack) {
+    func load(_ t: AviTrack) {   // internal (was private): AviResume.swift restores through it
         if let o = endObs { NotificationCenter.default.removeObserver(o) }
         let useDevice = retries % 2 == 1  // first try: the two workers (as the site); retry: the phone itself first
         Task { [weak self] in
@@ -228,6 +231,14 @@ final class AviModel: ObservableObject {
                     if it.status == .readyToPlay { self.loading = false; self.message = nil }
                     if it.status == .failed { self.failed(t) }
                 }
+            }
+            if let at = self.pauseAfterLoad {
+                self.pauseAfterLoad = nil
+                self.loading = false
+                self.player.seek(to: CMTime(seconds: at, preferredTimescale: 600))
+                self.position = at
+                self.updateNowPlaying(t)
+                return
             }
             self.player.play()
             self.isPlaying = true
