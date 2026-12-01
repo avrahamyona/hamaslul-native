@@ -172,7 +172,7 @@ final class AviModel: ObservableObject {
     // tracks. Preparation only - it never changes what plays. Requires AviPreload.swift.
     private func prepareUpcoming() {
         guard queue.indices.contains(index + 1) else { return }
-        for t in queue[(index + 1)...].prefix(2) { AviPreload.prepare(t.id) }
+        for t in queue[(index + 1)...].prefix(3) { AviPreload.prepare(t.id) }   // direct-speed.js prewarmUpcomingDirect warms up to 3 upcoming
     }
 
     private func start() {
