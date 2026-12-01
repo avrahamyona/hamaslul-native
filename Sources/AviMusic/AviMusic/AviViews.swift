@@ -103,21 +103,7 @@ struct TrackRow: View {
                     Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                Menu {
-                    Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהספריה" : "הוסף לספריה", systemImage: m.isLiked(t) ? "star.slash" : "star") }
-                    Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
-                    Button { m.station(from: t); m.flash("מתחילה תחנה מהשיר") } label: { Label("יצירת תחנה", systemImage: "dot.radiowaves.left.and.right") }
-                    Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
-                    Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
-                    Button { m.addToEnd(t) } label: { Label("הוסף לסוף התור", systemImage: "text.badge.plus") }
-                    ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(t.id)")!, subject: Text(t.title), message: Text("\(t.title) · \(t.artist)")) { Label("שתף", systemImage: "square.and.arrow.up") }
-                    Menu {
-                        ForEach(m.lib.playlists) { p in
-                            Button(p.name) { m.add(t, toPlaylist: p.id) }
-                        }
-                        Button { newPL = true } label: { Label("פלייליסט חדש", systemImage: "plus") }
-                    } label: { Label("הוסף לפלייליסט", systemImage: "music.note.list") }
-                } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 32, height: 32) }
+                AviSongMenu(t: t) { Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 32, height: 32) }
             }
             .contentShape(Rectangle())
         }
@@ -505,40 +491,54 @@ struct MiniPlayer: View {
 
 struct QueueView: View {
     @EnvironmentObject var m: AviModel
+    @State private var confirmClear = false
+    @State private var editing = false
+    // G45: queue like Apple Music (OBSERVED 19:42): mode chips on top (shuffle, repeat), "תור" + clear, rows with drag handles,
+    // "autoplay" section (the songs that were auto-added after the current one). Uncompiled.
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
-                    Button { m.cycleRepeat() } label: {
-                        Text(m.repeatMode == .one ? "חזרה על השיר" : "חזרה על הרשימה")
-                            .chipStyle(active: m.repeatMode != .off)
-                    }
-                    Button { m.toggleShuffle() } label: {
-                        Text("נגינה אקראית").chipStyle(active: m.shuffleOn)
-                    }
-                }.padding(.top, 4)
+                    Button { m.toggleShuffle() } label: { Image(systemName: "shuffle").chipIcon(active: m.shuffleOn) }
+                    Button { m.cycleRepeat() } label: { Image(systemName: m.repeatMode == .one ? "repeat.1" : "repeat").chipIcon(active: m.repeatMode != .off) }
+                    Spacer()
+                }.padding(.horizontal, 20).padding(.top, 4)
                 List {
-                ForEach(Array(m.queue.enumerated()), id: \.offset) { i, t in
-                    Button { m.jump(to: i) } label: {
-                        HStack { Art(t: t, size: 40)
-                            VStack(alignment: .leading) { Text(t.title).lineLimit(1); Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                            Spacer()
-                            if i == m.index { Image(systemName: "speaker.wave.2.fill").foregroundStyle(aviRed) }
-                        }
-                    }.buttonStyle(.plain)
-                    .deleteDisabled(i == m.index) // current song is not deletable; shown dimmed in edit mode
+                    ForEach(Array(m.queue.enumerated()), id: \.offset) { i, t in
+                        Button { m.jump(to: i) } label: {
+                            HStack { Art(t: t, size: 44)
+                                VStack(alignment: .leading) { Text(t.title).foregroundStyle(i == m.index ? aviRed : .primary).lineLimit(1); Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                Spacer()
+                                if i == m.index { Image(systemName: "speaker.wave.2.fill").foregroundStyle(aviRed) }
+                            }
+                        }.buttonStyle(.plain)
+                        .deleteDisabled(i == m.index)
+                    }
+                    .onMove { m.moveQueue(from: $0, to: $1) }
+                    .onDelete { m.removeFromQueue(at: $0) }
                 }
-                .onMove { m.moveQueue(from: $0, to: $1) }
-                .onDelete { m.removeFromQueue(at: $0) }
-                }
+                .environment(\.editMode, .constant(.active))   // drag handles always visible, like Apple
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("נקה") { m.clearQueue() }.tint(aviRed).disabled(m.queue.count <= 1) }
-                ToolbarItem(placement: .topBarTrailing) { EditButton().tint(aviRed) }
+                ToolbarItem(placement: .topBarLeading) { Button("ניקוי") { confirmClear = true }.tint(aviRed).disabled(m.queue.count <= 1) }
             }
-            .listStyle(.plain).navigationTitle("תור")
+            .confirmationDialog("לנקות את התור?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("נקה תור", role: .destructive) { m.clearQueue() }
+                Button("ביטול", role: .cancel) {}
+            }
+            .listStyle(.plain).navigationTitle("תור").navigationBarTitleDisplayMode(.inline)
         }
         .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+private extension Image {
+    func chipIcon(active: Bool) -> some View {
+        self.font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(active ? .white : .primary)
+            .frame(width: 48, height: 40)
+            .background(active ? aviRed : Color(.tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
