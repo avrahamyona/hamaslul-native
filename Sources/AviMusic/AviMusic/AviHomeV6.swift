@@ -35,11 +35,17 @@ private func aviLoad(_ it: AviShelfItem) async -> [AviTrack] {
 // Big 3:4 gradient card, big centred white title, artist list at the bottom (no Apple logo).
 struct AviBigCard: View {
     let item: AviShelfItem
+    @State private var drift = false   // G62: the gradient blobs drift continuously (user 00:08; OBSERVED on Apple's cards)
+    @Environment(\.accessibilityReduceMotion) private var reduce
     var body: some View {
         ZStack {
             LinearGradient(colors: item.hue, startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(item.hue[0].opacity(0.55)).frame(width: 220).offset(x: 80, y: 110).blur(radius: 32)
-            Circle().fill(.white.opacity(0.22)).frame(width: 170).offset(x: -90, y: -110).blur(radius: 28)
+            Circle().fill(item.hue[0].opacity(0.55)).frame(width: 220)
+                .offset(x: 80 + (drift && !reduce ? 34 : -34), y: 110 + (drift && !reduce ? -30 : 30)).blur(radius: 32)
+                .animation(.easeInOut(duration: 14).repeatForever(autoreverses: true), value: drift)
+            Circle().fill(.white.opacity(0.22)).frame(width: 170)
+                .offset(x: -90 + (drift && !reduce ? -40 : 40), y: -110 + (drift && !reduce ? 26 : -26)).blur(radius: 28)
+                .animation(.easeInOut(duration: 19).repeatForever(autoreverses: true), value: drift)
             VStack {
                 Spacer()
                 Text(item.title).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white).multilineTextAlignment(.center).minimumScaleFactor(0.6)
@@ -50,6 +56,7 @@ struct AviBigCard: View {
             }.padding(14)
         }
         .frame(width: 238, height: 318).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .onAppear { drift = true }
     }
 }
 
