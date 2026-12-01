@@ -148,6 +148,12 @@ struct FullPlayer: View {
                     Spacer(minLength: 8)
                 }
             }.frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            // G59b: swipe down anywhere in the upper ~60% (handle, cover, title row) closes the player. It must START above the time bar, so the scrubber,
+            // transport buttons, volume bar and bottom icons never trigger it. Mostly-vertical (dy > 1.6 x |dx|) and 100pt+, so horizontal scrubbing and taps are unaffected.
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
+                if v.startLocation.y < geo.size.height * 0.60, v.translation.height > 100, v.translation.height > abs(v.translation.width) * 1.6 { dismissPlayer() }
+            })
         }
         .contentShape(Rectangle()).onTapGesture { if artistPop { artistPop = false } }
         .background {   // G57: blurred cover colours (v4), the old flat wash stays underneath as fallback
