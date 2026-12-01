@@ -205,9 +205,8 @@ struct AviHome: View {
     }
 }
 
-struct AviLibraryView: View {
+struct AviPlaylistsScreen: View {
     @EnvironmentObject var m: AviModel
-    @State private var seg = 0
     @State private var newPL = false
     @State private var plName = ""
     @AppStorage("aviPlaylistSort") private var sortMode: AviPlaylistSort = .dateAdded
@@ -223,8 +222,7 @@ struct AviLibraryView: View {
         }
     }
     var body: some View {
-        NavigationStack {
-            VStack {
+        VStack {
                 NavigationLink { AviImportView() } label: {
                     HStack {
                         Text("ייבוא פלייליסט מיוטיוב").font(.headline).foregroundStyle(aviRed)
@@ -247,11 +245,7 @@ struct AviLibraryView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(.horizontal, 16)
                 }
-                Picker("", selection: $seg) { Text("פלייליסטים").tag(0); Text("אהובים").tag(1); Text("היסטוריה").tag(2) }
-                    .pickerStyle(.segmented).padding(.horizontal, 16)
-                    .toolbar { ToolbarItem(placement: .navigationBarLeading) { NavigationLink { StatsView() } label: { Image(systemName: "chart.bar.fill") } } }
-                if seg == 0 {
-                    HStack {
+                HStack {
                         Menu {
                             ForEach(AviPlaylistSort.allCases, id: \.self) { s in
                                 Button { sortMode = s } label: {
@@ -264,9 +258,7 @@ struct AviLibraryView: View {
                             Image(systemName: gridMode ? "list.bullet" : "square.grid.2x2").foregroundStyle(.secondary)
                         }
                     }.padding(.horizontal, 16)
-                }
                 List {
-                    if seg == 0 {
                         if gridMode {
                             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                                 ForEach(sortedPlaylists) { p in
@@ -292,25 +284,17 @@ struct AviLibraryView: View {
                             .onDelete { idx in idx.map { sortedPlaylists[$0].id }.forEach { m.deletePlaylist($0) } }
                         }
                         if m.lib.playlists.isEmpty { Text("עוד אין פלייליסטים").foregroundStyle(.secondary) }
-                    } else {
-                        let items = seg == 1 ? m.lib.liked : m.lib.history
-                        if items.isEmpty { Text(seg == 1 ? "עוד אין שירים אהובים" : "עוד אין היסטוריה").foregroundStyle(.secondary) }
-                        ForEach(items) { t in TrackRow(t: t, list: [t]) }
-                    }
                 }
                 .listStyle(.plain)
                 .safeAreaInset(edge: .bottom) { Color.clear.frame(height: m.current == nil ? 0 : 64) }
             }
-            .navigationTitle("ספריה")
+        .navigationTitle("פלייליסטים")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { newPL = true } label: { Image(systemName: "plus") }.tint(aviRed) } }
             .alert("פלייליסט חדש", isPresented: $newPL) {
                 TextField("שם", text: $plName)
                 Button("צור") { let n = plName.trimmingCharacters(in: .whitespaces); if !n.isEmpty { m.createPlaylist(n) }; plName = "" }
                 Button("ביטול", role: .cancel) { plName = "" }
             }
-            .navigationDestination(for: Int.self) { PlaylistView(id: $0) }
-            .aviDestinations()
-        }
     }
 }
 
