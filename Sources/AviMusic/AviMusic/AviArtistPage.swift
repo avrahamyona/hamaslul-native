@@ -111,7 +111,7 @@ struct ArtistView: View {
                                     Art(t: t, size: 48)
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain)
-                        }.padding(.horizontal, 20)
+                        }.padding(.horizontal, 20).environment(\.layoutDirection, .leftToRight)   // P1: menu on the left, text + cover on the right (RTL as in Apple Hebrew)
                     }
                 }
                 Spacer().frame(height: 18)
