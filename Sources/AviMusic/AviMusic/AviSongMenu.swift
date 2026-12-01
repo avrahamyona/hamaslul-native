@@ -12,6 +12,7 @@ struct AviSongMenu<MenuLabel: View>: View {
     @ViewBuilder var label: () -> MenuLabel
     @State private var dest: AviDest?
     @State private var addSheet = false
+    @State private var credits = false
 
     var body: some View {
         Menu {
@@ -25,6 +26,8 @@ struct AviSongMenu<MenuLabel: View>: View {
             Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
             Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
             Button { m.addToEnd(t) } label: { Label("הוסף לסוף התור", systemImage: "text.badge.plus") }
+            Button { credits = true } label: { Label("הצגת קרדיטים", systemImage: "info.circle") }
+            Button { AviTaste.mute(t.artist); m.flash("נציע פחות מ\(t.artist)") } label: { Label("פחות הצעות", systemImage: "hand.thumbsdown") }
             if m.isLiked(t) {
                 Button(role: .destructive) { m.toggleLike(t) } label: { Label("הסרה מהספרייה", systemImage: "trash") }
             }
@@ -36,6 +39,7 @@ struct AviSongMenu<MenuLabel: View>: View {
                 } label: { Label("טיימר שינה", systemImage: m.sleepAt == nil ? "moon" : "moon.fill") }
             }
         } label: { label() }
+        .alert("קרדיטים", isPresented: $credits) { Button("סגור", role: .cancel) {} } message: { Text("\(t.title)\n\(t.artist)") }   // we only have title + artist (no label/writers source)
         .sheet(item: $dest) { AviDestSheet(d: $0) }
         .sheet(isPresented: $addSheet) { AviAddToPlaylistSheet(t: t).presentationDetents([.medium, .large]) }
     }
