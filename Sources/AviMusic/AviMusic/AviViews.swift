@@ -122,6 +122,7 @@ struct AviHome: View {
                             }.padding(.horizontal, 16)
                         }
                     }
+                    AviVibesSection()
                     Text("תחנות לפי סגנון").font(.title3.bold()).padding(.horizontal, 16)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(moods, id: \.0) { mood in
