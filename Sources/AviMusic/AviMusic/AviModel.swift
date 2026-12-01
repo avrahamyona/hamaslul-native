@@ -33,6 +33,7 @@ enum AviAudio {
 }
 extension Notification.Name {
     static let aviMusicStarted = Notification.Name("aviMusicStarted")
+    static let aviOpenSearch = Notification.Name("aviOpenSearch")   // G63: "הוספת שירים לתור" asks the root for the search tab
     static let aviPodStarted = Notification.Name("aviPodStarted")
 }
 
@@ -42,6 +43,30 @@ final class AviModel: ObservableObject {
     @Published var queue: [AviTrack] = []
     @Published var shuffleOn = false
     @Published var repeatMode: AviRepeat = .off
+    // G63: the queue pills. autoplayOn gates the G64 refill (off = no auto-added songs, section hidden);
+    // autoMixOn (user 00:18) crossfades into the next song. Both persist on this device.
+    @Published var autoplayOn = UserDefaults.standard.object(forKey: "aviAutoplayOn") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoplayOn, forKey: "aviAutoplayOn") }
+    }
+    @Published var autoMixOn = UserDefaults.standard.bool(forKey: "aviAutoMixOn") {
+        didSet { UserDefaults.standard.set(autoMixOn, forKey: "aviAutoMixOn"); if !autoMixOn { cancelMix() } }
+    }
+    private var autoplayIDs: Set<String> = []   // ids appended by the G64 refill - the queue view splits them into the "הפעלה אוטומטית" section
+    func isAutoplay(_ t: AviTrack) -> Bool { autoplayIDs.contains(t.id) }
+    private func pruneAutoplayIDs() {
+        let ids = Set(queue.map { $0.id })
+        autoplayIDs = autoplayIDs.intersection(ids)
+    }
+    /// The ∞ pill. Turning autoplay off drops the auto-added upcoming songs (Apple removes the section); on refills when the queue runs low.
+    func setAutoplay(_ on: Bool) {
+        autoplayOn = on
+        if !on {
+            queue = queue.enumerated().filter { $0.offset <= index || !autoplayIDs.contains($0.element.id) }.map { $0.element }
+            autoplayIDs = []
+        } else {
+            ensureUpcoming()
+        }
+    }
     @Published var index = 0
     @Published var isPlaying = false
     @Published var loading = false
@@ -54,7 +79,7 @@ final class AviModel: ObservableObject {
         Task { try? await Task.sleep(nanoseconds: 1_800_000_000); if self.toast == s { self.toast = nil } }
     }
 
-    private let player = AVPlayer()
+    private var player = AVPlayer()   // G63: var, not let - AutoMix swaps in the second (fading-in) player at the crossfade point
     private var timeObs: Any?
     private var endObs: NSObjectProtocol?
     private var statusObs: NSKeyValueObservation?
@@ -81,6 +106,11 @@ final class AviModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: .aviPodStarted, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in if self?.isPlaying == true { self?.toggle() } }
         }
+        installTimeObserver()
+        restoreResumeIfNeeded()   // app.js: cold-start resume - the saved point waits paused, tap to continue
+    }
+
+    private func installTimeObserver() {
         timeObs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
             Task { @MainActor in
                 guard let self else { return }
@@ -95,11 +125,11 @@ final class AviModel: ObservableObject {
                    self.queue.indices.contains(self.index + 1) {
                     self.prebufferNext(self.queue[self.index + 1])
                 }
+                if self.autoMixOn { self.maybeAutoMix() }   // G63: crossfade starts in the last seconds, when the next item is already resolved (GF1)
                 self.updateNowPlayingTime()
                 self.captureResume()   // app.js captureResume: throttled internally to one write per 5 s
             }
         }
-        restoreResumeIfNeeded()   // app.js: cold-start resume - the saved point waits paused, tap to continue
     }
     private func save() {
         if let d = try? JSONEncoder().encode(lib) { try? d.write(to: libURL, options: .atomic) }
@@ -169,6 +199,7 @@ final class AviModel: ObservableObject {
         } else {
             queue = [t]; index = 0
         }
+        autoplayIDs = []   // G63: a new context has no auto-added songs yet
         start()
     }
 
@@ -180,7 +211,7 @@ final class AviModel: ObservableObject {
     private var refillInFlight = false
     private func ensureUpcoming() {
         let ahead = queue.count - 1 - index
-        guard ahead <= 1, !refillInFlight, let seed = current else { return }
+        guard autoplayOn, ahead <= 1, !refillInFlight, let seed = current else { return }   // G63: the ∞ pill gates refills
         refillInFlight = true
         Task { [weak self] in
             let rel = await AviAPI.related(to: seed)
@@ -190,6 +221,7 @@ final class AviModel: ObservableObject {
             guard self.queue.contains(where: { $0.id == seed.id }) else { return }
             let batch = AviAPI.balancedAutoplay(AviTaste.rank(rel, liked: self.lib.liked), seed: seed, existing: self.queue, limit: 10)
             self.queue.append(contentsOf: batch)
+            self.autoplayIDs.formUnion(batch.map { $0.id })   // G63: these render under "הפעלה אוטומטית"
             // an empty batch (network down) is not retried here; the next start() calls this again
         }
     }
@@ -216,6 +248,7 @@ final class AviModel: ObservableObject {
         let old = queue
         queue = order.map { old[$0] }
         index = newIndex
+        pruneAutoplayIDs()   // G63
     }
     /// Remove songs by position. The playing occurrence is never removed; the index shifts by the number of removed rows before it.
     func removeFromQueue(at offsets: IndexSet) {
@@ -224,6 +257,7 @@ final class AviModel: ObservableObject {
         let before = safe.filter { $0 < index }.count
         queue.remove(atOffsets: safe)
         index -= before
+        pruneAutoplayIDs()   // G63
     }
 
     /// Clear the queue around the song that is playing. The current track is never removed
@@ -232,6 +266,7 @@ final class AviModel: ObservableObject {
         guard queue.indices.contains(index), queue.count > 1 else { return }
         queue = [queue[index]]
         index = 0
+        autoplayIDs = []   // G63
         flash("התור נוקה")
     }
     func jump(to i: Int) { guard queue.indices.contains(i) else { return }; index = i; start() }
@@ -269,6 +304,7 @@ final class AviModel: ObservableObject {
 
     private func start() {
         guard let t = current else { return }
+        cancelMix()   // G63: any new song cancels a crossfade in flight
         retries = 0
         midRecoveries = 0
         resumeAt = nil
@@ -289,6 +325,8 @@ final class AviModel: ObservableObject {
     private var loader: YTLoader?
     // attempt 0: on-device extraction (the phone's own IP is not bot-blocked); 1: worker; 2: device again; 3: worker.
     func load(_ t: AviTrack) {   // internal (was private): AviResume.swift restores through it
+        cancelMix()   // G63
+        player.volume = 1
         if let o = endObs { NotificationCenter.default.removeObserver(o); endObs = nil }
         for o in itemObs { NotificationCenter.default.removeObserver(o) }
         itemObs = []
@@ -341,49 +379,7 @@ final class AviModel: ObservableObject {
             guard self.current?.id == t.id else { return }
             let item = preItem ?? AVPlayerItem(asset: asset)
             self.player.replaceCurrentItem(with: item)
-            self.endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    guard AviAudio.owner == .music, let self else { return }
-                    // GF1: natural end or early end? The listing's duration (t.dur) can differ from the
-                    // actual stream by more than the old 8 s window, and the old rule then loop-reloaded
-                    // the finished song instead of advancing. A stream that reached its own end with
-                    // ~90%+ of the song played is a natural end. Anything earlier keeps the G51 rule:
-                    // same song, same position, other source.
-                    let pos = self.player.currentTime().seconds
-                    let meta = Double(t.dur)
-                    let itemDur = self.player.currentItem?.duration.seconds ?? .nan
-                    let natural = pos.isFinite && (
-                        (meta > 40 && pos >= meta - 8) ||
-                        (itemDur.isFinite && itemDur > 40 && pos >= itemDur - 8 && itemDur >= meta * 0.9) ||
-                        (meta > 40 && pos >= meta * 0.9))
-                    if !natural, t.dur > 40, pos.isFinite, self.midRecoveries < 5, self.current?.id == t.id {
-                        self.recoverMidSong(t, at: pos); return
-                    }
-                    self.next(auto: true)
-                }
-            }
-            self.itemObs.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.current?.id == t.id else { return }
-                    self.recoverMidSong(t, at: self.player.currentTime().seconds)
-                }
-            })
-            self.itemObs.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.current?.id == t.id else { return }
-                    try? await Task.sleep(nanoseconds: 10_000_000_000)
-                    guard self.current?.id == t.id, self.isPlaying, self.player.currentItem === item,
-                          self.player.timeControlStatus != .playing else { return }
-                    self.recoverMidSong(t, at: self.player.currentTime().seconds)
-                }
-            })
-            self.statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if it.status == .readyToPlay { self.loading = false; self.message = nil }
-                    if it.status == .failed { self.failed(t) }
-                }
-            }
+            self.installItemObservers(item, for: t)   // G63
             if let at = self.pauseAfterLoad {
                 self.pauseAfterLoad = nil
                 self.loading = false
@@ -454,6 +450,7 @@ final class AviModel: ObservableObject {
         }
     }
     func toggle() {
+        cancelMix(advanceIfEnded: !isPlaying)   // G63: resuming into an item that ended mid-mix advances instead of sitting silent
         if isPlaying { player.pause() } else {
             AviAudio.owner = .music
             NotificationCenter.default.post(name: .aviMusicStarted, object: nil)
@@ -480,6 +477,7 @@ final class AviModel: ObservableObject {
         index -= 1; start()
     }
     func seek(_ s: Double) {
+        cancelMix()   // G63
         player.seek(to: CMTime(seconds: s, preferredTimescale: 600))
         position = s
     }
@@ -518,6 +516,131 @@ final class AviModel: ObservableObject {
         if duration > 0 { cur[MPMediaItemPropertyPlaybackDuration] = duration }
         cur[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = cur
+    }
+
+    // G63: end/stall/failure/status observers for the item that is playing. Extracted so finishAutoMix can attach them
+    // to the already-playing incoming item (load() uses the same path).
+    private func installItemObservers(_ item: AVPlayerItem, for t: AviTrack) {
+        if let o = endObs { NotificationCenter.default.removeObserver(o); endObs = nil }
+        for o in itemObs { NotificationCenter.default.removeObserver(o) }
+        itemObs = []
+        endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard AviAudio.owner == .music, let self else { return }
+                if self.mixPlayer != nil { return }   // G63: the outgoing item ending mid-crossfade is the mix's business; finishAutoMix advances
+                // GF1: natural end or early end? The listing's duration (t.dur) can differ from the
+                // actual stream by more than the old 8 s window, and the old rule then loop-reloaded
+                // the finished song instead of advancing. A stream that reached its own end with
+                // ~90%+ of the song played is a natural end. Anything earlier keeps the G51 rule:
+                // same song, same position, other source.
+                let pos = self.player.currentTime().seconds
+                let meta = Double(t.dur)
+                let itemDur = self.player.currentItem?.duration.seconds ?? .nan
+                let natural = pos.isFinite && (
+                    (meta > 40 && pos >= meta - 8) ||
+                    (itemDur.isFinite && itemDur > 40 && pos >= itemDur - 8 && itemDur >= meta * 0.9) ||
+                    (meta > 40 && pos >= meta * 0.9))
+                if !natural, t.dur > 40, pos.isFinite, self.midRecoveries < 5, self.current?.id == t.id {
+                    self.recoverMidSong(t, at: pos); return
+                }
+                self.next(auto: true)
+            }
+        }
+        itemObs.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.current?.id == t.id else { return }
+                self.recoverMidSong(t, at: self.player.currentTime().seconds)
+            }
+        })
+        itemObs.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.current?.id == t.id else { return }
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard self.current?.id == t.id, self.isPlaying, self.player.currentItem === item,
+                      self.player.timeControlStatus != .playing else { return }
+                self.recoverMidSong(t, at: self.player.currentTime().seconds)
+            }
+        })
+        statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if it.status == .readyToPlay { self.loading = false; self.message = nil }
+                if it.status == .failed { self.failed(t) }
+            }
+        }
+    }
+
+    // MARK: AutoMix (G63, user 00:18)
+    // Smooth transition into the next song: the last ~6 s overlap. The outgoing player fades 1->0 while a second
+    // AVPlayer starts the GF1-preloaded next item at 0 and fades in (linear ramp, 120 steps). AVQueuePlayer alone
+    // cannot crossfade - it only advances gaplessly - so the second player is required either way.
+    // Realistic without AVQueuePlayer: two simultaneous AVPlayers mix fine under the .playback audio session, and the
+    // GF1 prefetch resolves the next item ~25 s ahead, so at T-6 s it is warm (when it is not, the normal end path runs).
+    // UNVERIFIED on device: ramp smoothness, two players through the YT resource loader, Now Playing elapsed time at the swap.
+    private var mixPlayer: AVPlayer?
+    private var mixTask: Task<Void, Never>?
+    private let mixWindow: Double = 6
+    private func maybeAutoMix() {
+        guard autoMixOn, isPlaying, !loading, !shuffleOn, repeatMode != .one,
+              duration > 40, position >= duration - mixWindow,
+              mixTask == nil, mixPlayer == nil,
+              queue.indices.contains(index + 1),
+              let pre = preloadedItem, pre.id == queue[index + 1].id else { return }
+        preloadedItem = nil
+        let mp = AVPlayer(playerItem: pre.item)
+        mp.volume = 0
+        mp.play()
+        mixPlayer = mp
+        let window = mixWindow
+        let steps = 120
+        mixTask = Task { [weak self] in
+            for i in 1...steps {
+                try? await Task.sleep(nanoseconds: UInt64(window / Double(steps) * 1_000_000_000))
+                guard !Task.isCancelled, let self, let mp = self.mixPlayer else { return }
+                let f = Float(i) / Float(steps)
+                self.player.volume = 1 - f
+                mp.volume = f
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.finishAutoMix()
+        }
+    }
+    private func finishAutoMix() {
+        guard let mp = mixPlayer, let item = mp.currentItem, queue.indices.contains(index + 1) else { cancelMix(); return }
+        let mixedId = queue[index + 1].id
+        let old = player
+        if let o = timeObs { old.removeTimeObserver(o); timeObs = nil }
+        old.pause()
+        mixPlayer = nil
+        mixTask = nil
+        player = mp
+        player.volume = 1
+        installTimeObserver()
+        loader = nextLoader   // the pre-resolved stream's loader must outlive the handoff (same rule as GF1)
+        nextLoader = nil
+        // the user may have reordered during the fade: land on the mixed song's occurrence, not blindly +1
+        index = ((index + 1)..<queue.count).first(where: { queue[$0].id == mixedId }) ?? (index + 1)
+        guard let t = current else { return }
+        installItemObservers(item, for: t)
+        loading = false
+        isPlaying = true
+        lib.history.removeAll { $0.id == t.id }
+        lib.history.insert(t, at: 0)
+        if lib.history.count > 200 { lib.history.removeLast(lib.history.count - 200) }
+        prepareUpcoming()
+        ensureUpcoming()   // G64: top the queue back up to 10 ahead
+        updateNowPlaying(t)
+    }
+    private func cancelMix(advanceIfEnded: Bool = false) {
+        guard mixPlayer != nil || mixTask != nil else { return }
+        mixTask?.cancel()
+        mixTask = nil
+        mixPlayer?.pause()
+        mixPlayer = nil
+        player.volume = 1
+        // an item that reached its end while the fade owned the transition gets no DidPlayToEnd handling (the observer
+        // ignores it mid-mix); on resume, advance instead of sitting at a silent end
+        if advanceIfEnded, duration > 40, position >= duration - 0.6 { next(auto: true) }
     }
 }
 
