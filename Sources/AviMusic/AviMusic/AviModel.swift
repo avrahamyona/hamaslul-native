@@ -37,6 +37,8 @@ extension Notification.Name {
 final class AviModel: ObservableObject {
     @Published var lib = AviLibrary() { didSet { save() } }
     @Published var queue: [AviTrack] = []
+    @Published var shuffleOn = false
+    @Published var repeatMode: AviRepeat = .off
     @Published var index = 0
     @Published var isPlaying = false
     @Published var loading = false
@@ -150,6 +152,14 @@ final class AviModel: ObservableObject {
     func addToEnd(_ t: AviTrack) {
         if queue.isEmpty { play(t) } else { queue.append(t); flash("נוסף לסוף התור") }
     }
+    func toggleShuffle() {
+        shuffleOn.toggle()
+        flash(shuffleOn ? "נגינה אקראית" : "נגינה לפי הסדר")
+    }
+    func cycleRepeat() {
+        repeatMode = repeatMode == .off ? .all : repeatMode == .all ? .one : .off
+        flash(repeatMode == .off ? "בלי חזרה" : repeatMode == .all ? "חזרה על הרשימה" : "חזרה על השיר")
+    }
     /// Reorder the queue without interrupting the song that is playing. The playing OCCURRENCE is tracked by position,
     /// never re-found by video id, so duplicates of the same song cannot move the playhead to the wrong copy.
     func moveQueue(from: IndexSet, to: Int) {
@@ -237,7 +247,7 @@ final class AviModel: ObservableObject {
             let item = AVPlayerItem(asset: asset)
             self.player.replaceCurrentItem(with: item)
             self.endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in guard AviAudio.owner == .music else { return }; self?.next() }
+                Task { @MainActor in guard AviAudio.owner == .music else { return }; self?.next(auto: true) }
             }
             self.statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
                 Task { @MainActor in
@@ -300,8 +310,17 @@ final class AviModel: ObservableObject {
         }
         isPlaying.toggle(); updateNowPlayingTime()
     }
-    func next() {
-        guard index + 1 < queue.count else { isPlaying = false; return }
+    func next(auto: Bool = false) {
+        if repeatMode == .one && auto && !queue.isEmpty { seek(0); start(); return }
+        if shuffleOn && queue.count > 1 {
+            var pick = index
+            while pick == index { pick = Int.random(in: queue.indices) }
+            index = pick; start(); return
+        }
+        guard index + 1 < queue.count else {
+            if repeatMode == .all && !queue.isEmpty { index = 0; start() } else { isPlaying = false }
+            return
+        }
         index += 1; start()
     }
     func previous() {
@@ -350,3 +369,5 @@ final class AviModel: ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = cur
     }
 }
+
+enum AviRepeat { case off, all, one }
