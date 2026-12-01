@@ -19,6 +19,11 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Share-code known-answer check
+        if: hashFiles('Sources/AviMusic/AviMusic/AviShare.swift') != ''
+        run: |
+          swiftc -O -o /tmp/sharekat Sources/AviMusic/AviMusic/AviShare.swift Sources/AviMusic/AviMusic/AviAPI.swift ci/sharekat/main.swift
+          /tmp/sharekat
       - name: Unpack new sources and commit them to main
         if: hashFiles('payload.b64') != ''
         run: |
