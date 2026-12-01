@@ -50,9 +50,14 @@ struct ArtistView: View {
                     Color.clear.preference(key: AviArtistScrollKey.self, value: g.frame(in: .named("artistScroll")).minY)
                 })
                 ZStack(alignment: .bottom) {
-                    AsyncImage(url: heroURL) { ph in
-                        switch ph { case .success(let i): i.resizable().aspectRatio(contentMode: .fill); default: Color(white: 0.15) }
-                    }.frame(maxWidth: .infinity).frame(height: 560).clipped()
+                    // The photo sits in an overlay so its fill size cannot widen the page beyond the screen (0.5.38 overflowed).
+                    Color(white: 0.15).frame(maxWidth: .infinity).frame(height: 560)
+                        .overlay {
+                            AsyncImage(url: heroURL) { ph in
+                                switch ph { case .success(let i): i.resizable().aspectRatio(contentMode: .fill); default: Color.clear }
+                            }
+                        }
+                        .clipped()
                     LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: tint.opacity(0.85), location: 0.8), .init(color: tint, location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                     VStack(spacing: 16) {
@@ -68,7 +73,7 @@ struct ArtistView: View {
                             }.buttonStyle(.aviPress).disabled(shown.isEmpty)
                         }
                     }.padding(.bottom, 10)
-                }.frame(height: 560)
+                }.frame(maxWidth: .infinity).frame(height: 560).clipped()
 
                 if !loaded { ProgressView().tint(.white).frame(maxWidth: .infinity) }
 
