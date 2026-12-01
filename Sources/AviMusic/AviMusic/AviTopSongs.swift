@@ -51,7 +51,7 @@ enum AviTopSongs {
     private static func releaseTracks(_ a: AviAlbumRef) async -> [(AviTrack, Int)]? {
         guard a.id.range(of: #"^OLAK5uy_[A-Za-z0-9_-]{10,80}$"#, options: .regularExpression) != nil else { return [] }
         let url = AviAPI.worker.appendingPathComponent("album/" + (a.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? a.id))
-        var req = URLRequest(url: url); req.timeoutInterval = 12
+        var req = URLRequest(url: url); req.timeoutInterval = 8
         guard let (d, _) = try? await URLSession.shared.data(for: req),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               (j["playlistId"] as? String) == a.id,
@@ -67,7 +67,7 @@ enum AviTopSongs {
 
     static func topSongs(artistId chId: String, releases: [AviAlbumRef]) async -> [AviTrack] {
         if let cached = read(chId) { return cached }
-        let rels = Array(releases.filter { $0.kind != "live" && $0.id.hasPrefix("OLAK5uy_") }.prefix(40))
+        let rels = Array(releases.filter { $0.kind != "live" && $0.id.hasPrefix("OLAK5uy_") }.prefix(16))   // G57: was 40 (10 sequential batches at up to 12 s each on a cold worker)
         var all: [(AviTrack, Int)] = []
         var failed = 0
         var i = 0
