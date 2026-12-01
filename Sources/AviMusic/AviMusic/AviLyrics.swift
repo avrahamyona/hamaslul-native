@@ -16,6 +16,28 @@ enum AviLyrics {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // app.js normTxt: lowercase, strip Hebrew niqqud, punctuation -> spaces, collapse.
+    static func normTxt(_ s: String) -> String {
+        var t = s.lowercased()
+        t = t.replacingOccurrences(of: "[\\u0591-\\u05C7]", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"["'“”״׳.,!?:;()\[\]\-]"#, with: " ", options: .regularExpression)
+        return t.components(separatedBy: .whitespaces).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    // app.js lyricQueryTitle: NFKC, unify quotes, drop trailing "- Topic"/"(Official ...)" tags.
+    static func lyricQueryTitle(_ s: String) -> String {
+        var t = s.precomposedStringWithCompatibilityMapping
+        for p in ["[\\u05F3\\u2018\\u2019\\u0060\\u00B4]"] { t = t.replacingOccurrences(of: p, with: "'", options: .regularExpression) }
+        t = t.replacingOccurrences(of: "[\\u05F4\\u201C\\u201D]", with: "\"", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s*[-–—]\s*(?:topic|הערוץ הרשמי|official(?: music)? (?:video|audio))\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        t = t.replacingOccurrences(of: #"\s*\((?:official(?: music)? (?:video|audio)|audio only|lyrics?)\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    // app.js lyricKey
+    static func lyricKey(_ s: String) -> String {
+        normTxt(lyricQueryTitle(s)).replacingOccurrences(of: "[^\\p{L}\\p{N}]+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     static func parseLRC(_ s: String) -> [LyricLine] {
         var out: [LyricLine] = []
         for (i, raw) in s.split(separator: "\n", omittingEmptySubsequences: true).enumerated() {
@@ -30,7 +52,12 @@ enum AviLyrics {
         return out
     }
 
-    static func fetch(for t: AviTrack) async -> (lines: [LyricLine], synced: Bool)? {
+    // lyrics-modes.js lyricMatch (the version that wins on the site): a record counts only
+    // for the exact same song - strict title and artist key equality. Timing is
+    // version-specific, so synced lyrics whose duration is more than 8 s off the track are
+    // used as plain text only; untimed text never gets made-up timestamps. Instrumental is
+    // reported, not treated as missing.
+    static func fetch(for t: AviTrack) async -> (lines: [LyricLine], synced: Bool, instrumental: Bool)? {
         let title = cleanTitle(t.title)
         var comps = URLComponents(string: "https://lrclib.net/api/search")!
         comps.queryItems = [URLQueryItem(name: "track_name", value: title), URLQueryItem(name: "artist_name", value: t.artist)]
@@ -39,21 +66,37 @@ enum AviLyrics {
             comps.queryItems = [URLQueryItem(name: "q", value: title + " " + t.artist)]
             arr = await lrclib(comps.url!)
         }
+        let keyT = lyricKey(t.title), keyA = lyricKey(t.artist)
+        guard !keyT.isEmpty, !keyA.isEmpty else { return nil }
+        arr = arr.filter { r in
+            lyricKey((r["trackName"] as? String) ?? (r["name"] as? String) ?? "") == keyT
+                && lyricKey((r["artistName"] as? String) ?? "") == keyA
+        }
         // prefer a result whose duration is close to the track's
         let best = arr.sorted {
             abs(($0["duration"] as? Double ?? 0) - Double(t.dur)) < abs(($1["duration"] as? Double ?? 0) - Double(t.dur))
         }
         for r in best {
             if let s = r["syncedLyrics"] as? String, !s.isEmpty {
-                let l = parseLRC(s); if !l.isEmpty { return (l, true) }
+                let l = parseLRC(s)
+                if l.isEmpty { continue }
+                let rd = r["duration"] as? Double ?? 0
+                let durOK = t.dur == 0 || rd == 0 || abs(rd - Double(t.dur)) <= 8
+                if durOK { return (l, true, false) }
+                if let p = r["plainLyrics"] as? String, !p.isEmpty {   // wrong-version timing: plain only
+                    return (p.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+                        .map { LyricLine(id: $0.offset, time: nil, text: String($0.element)) }, false, false)
+                }
+                continue
             }
         }
         for r in best {
             if let p = r["plainLyrics"] as? String, !p.isEmpty {
                 return (p.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-                    .map { LyricLine(id: $0.offset, time: nil, text: String($0.element)) }, false)
+                    .map { LyricLine(id: $0.offset, time: nil, text: String($0.element)) }, false, false)
             }
         }
+        if arr.contains(where: { ($0["instrumental"] as? Bool) == true }) { return ([], false, true) }   // "שיר אינסטרומנטלי" - only when no record had text
         return nil
     }
     private static func lrclib(_ u: URL) async -> [[String: Any]] {
@@ -69,6 +112,7 @@ struct LyricsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var lines: [LyricLine] = []
     @State private var synced = false
+    @State private var instrumental = false
     @State private var state = 0   // 0 loading, 1 ready, 2 none
 
     private var activeId: Int? {
@@ -87,7 +131,7 @@ struct LyricsView: View {
             }.padding(16)
             Divider()
             if state == 0 { Spacer(); ProgressView(); Spacer() }
-            else if state == 2 { Spacer(); Text("אין מילים זמינות לשיר הזה").foregroundStyle(.secondary); Spacer() }
+            else if state == 2 { Spacer(); Text(instrumental ? "שיר אינסטרומנטלי" : "אין מילים זמינות לשיר הזה").foregroundStyle(.secondary); Spacer() }
             else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -111,7 +155,10 @@ struct LyricsView: View {
         .task(id: m.current?.id) {
             state = 0
             guard let t = m.current else { state = 2; return }
-            if let r = await AviLyrics.fetch(for: t) { lines = r.lines; synced = r.synced; state = 1 } else { state = 2 }
+            if let r = await AviLyrics.fetch(for: t) {
+                if r.instrumental { instrumental = true; state = 2 }
+                else { lines = r.lines; synced = r.synced; state = 1 }
+            } else { state = 2 }
         }
     }
 }
