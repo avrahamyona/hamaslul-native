@@ -71,7 +71,7 @@ final class AviModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.position = t.seconds.isFinite ? t.seconds : 0
-                if self.isPlaying && !self.loading { AviStats.shared.tick(position: self.position, id: self.current?.id, artist: self.current?.artist) }
+                if self.isPlaying && !self.loading { AviStats.shared.tickSong(position: self.position, track: self.current) }
                 if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 { self.duration = d }
                 self.updateNowPlayingTime()
             }
