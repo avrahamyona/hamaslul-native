@@ -20,10 +20,10 @@ struct AviRecentGrid: View {
                                 Text(t.title).font(.system(size: 14)).lineLimit(1)
                                 Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                             }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.aviPress)
                     }
                 }
-            }.padding(.horizontal, 20).padding(.vertical, 12)
+            }.padding(.horizontal, 20).padding(.vertical, 12).aviFadeIn()
         }
     }
 }
