@@ -38,6 +38,18 @@ enum AviLyrics {
             .trimmingCharacters(in: .whitespaces)
     }
 
+    // BEYOND-PARITY (approved via main 1.12): an upload titled "Artist - Song" gets lyrics
+    // too. The prefix is stripped before keying ONLY when it is the track's own artist -
+    // after stripping, both keys stay strict equality exactly as G20.
+    static func stripArtistPrefix(_ title: String, artist: String) -> String {
+        let qa = lyricQueryTitle(artist)
+        let qt = lyricQueryTitle(title)
+        guard !qa.isEmpty, qt.lowercased().hasPrefix(qa.lowercased()) else { return qt }
+        var rest = String(qt.dropFirst(qa.count))
+        while let c = rest.first, c == " " || "-–—|:•·".contains(c) { rest.removeFirst() }
+        return rest.isEmpty ? qt : rest
+    }
+
     static func parseLRC(_ s: String) -> [LyricLine] {
         var out: [LyricLine] = []
         for (i, raw) in s.split(separator: "\n", omittingEmptySubsequences: true).enumerated() {
@@ -66,7 +78,7 @@ enum AviLyrics {
             comps.queryItems = [URLQueryItem(name: "q", value: title + " " + t.artist)]
             arr = await lrclib(comps.url!)
         }
-        let keyT = lyricKey(t.title), keyA = lyricKey(t.artist)
+        let keyT = lyricKey(stripArtistPrefix(t.title, artist: t.artist)), keyA = lyricKey(t.artist)
         guard !keyT.isEmpty, !keyA.isEmpty else { return nil }
         arr = arr.filter { r in
             lyricKey((r["trackName"] as? String) ?? (r["name"] as? String) ?? "") == keyT
