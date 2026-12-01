@@ -38,6 +38,7 @@ struct FullPlayer: View {
     @State private var scrub: Double? = nil
     @State private var dest: AviDest? = nil
     @State private var artistPop = UserDefaults.standard.string(forKey: "aviShot") == "playerpop"   // CI screenshot only
+    @Environment(\.dismiss) private var dismissPlayer
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
     private var dark: Bool { scheme == .dark }
@@ -56,6 +57,9 @@ struct FullPlayer: View {
             let side = geo.size.width * 0.876
             VStack(spacing: 0) {
                 Capsule().fill(sub.opacity(0.6)).frame(width: 36, height: 5).padding(.top, 8)
+                    .frame(maxWidth: .infinity).padding(.bottom, 18).contentShape(Rectangle())   // G59: a full-screen cover has no swipe-to-dismiss, so the handle area dismisses (tap or drag down)
+                    .onTapGesture { dismissPlayer() }
+                    .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 80 { dismissPlayer() } })
                 if let t = m.current {
                     Spacer().frame(height: 30 * s)
                     ZStack {
