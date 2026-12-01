@@ -26,8 +26,17 @@ struct AviFloatingTabBar: View {
             }
         }
         .padding(5)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1))
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
         .padding(.horizontal, 20).padding(.bottom, 6)
+    }
+}
+
+// Readability veil under the floating pair (user screenshot 15:54: page tiles showed through the capsules).
+struct AviChromeVeil: View {
+    var body: some View {
+        LinearGradient(colors: [Color(.systemBackground).opacity(0), Color(.systemBackground).opacity(0.92)], startPoint: .top, endPoint: .bottom)
+            .frame(height: 210).allowsHitTesting(false).ignoresSafeArea(edges: .bottom)
     }
 }
