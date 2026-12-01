@@ -63,6 +63,7 @@ struct AviRoot: View {
 struct Art: View {
     let t: AviTrack
     var size: CGFloat
+    var drift = false   // G62: slow Ken Burns pan+zoom (home cards; user 00:08)
     var body: some View {
         AsyncImage(url: t.thumb) { ph in
             switch ph {
@@ -70,6 +71,7 @@ struct Art: View {
             default: AviTheme.placeholder.overlay(Image(systemName: "music.note").foregroundStyle(.secondary))
             }
         }
+        .aviDrift(active: drift)
         .frame(width: size, height: size).clipped()
         .clipShape(RoundedRectangle(cornerRadius: size > 100 ? 14 : 6, style: .continuous))
     }
@@ -175,7 +177,7 @@ struct AviHome: View {
                                 ForEach(m.lib.history.prefix(15)) { t in
                                     Button { m.play(t) } label: {
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Art(t: t, size: 140)
+                                            Art(t: t, size: 140, drift: true)
                                             Text(t.title).font(.footnote).lineLimit(1).frame(width: 140, alignment: .leading)
                                             Text(t.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading)
                                         }
