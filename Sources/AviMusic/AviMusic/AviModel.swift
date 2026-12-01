@@ -62,6 +62,8 @@ final class AviModel: ObservableObject {
     var pauseAfterLoad: Double?   // cold-start resume: AviResume.swift arms this before load(); internal (not private) so the extension can set it
     private var altList: [AviTrack]?   // source-health.js: nil = not searched yet, [] = searched/in flight, non-empty = alternates to try
     private var altAttempts = 0
+    private var resumeAt: Double?     // G51: same song, same position after a mid-song break
+    private var midRecoveries = 0
 
     var current: AviTrack? { queue.indices.contains(index) ? queue[index] : nil }
 
@@ -216,6 +218,8 @@ final class AviModel: ObservableObject {
     private func start() {
         guard let t = current else { return }
         retries = 0
+        midRecoveries = 0
+        resumeAt = nil
         altList = nil
         altAttempts = 0
         message = nil
@@ -248,7 +252,7 @@ final class AviModel: ObservableObject {
             }
             if chosen == nil {
                 var w = AviPreload.cachedWorker(t.id)        // prepared source, like the site's loadTrack cache check
-                if w == nil { w = await AviWorkers.pick(t.id) }
+                if w == nil { w = (retries == 0 && self.resumeAt == nil) ? AviWorkers.url(AviWorkers.hosts[1], t.id) : await AviWorkers.pick(t.id) }   // G52: first try plays at once from the audio worker, no pre-probe; any failure falls to the probed path
                 if let w { chosen = AVURLAsset(url: w) }
             }
             if chosen == nil, !useDevice, let f = await YTExtract.resolve(t.id) {
@@ -273,7 +277,30 @@ final class AviModel: ObservableObject {
             let item = AVPlayerItem(asset: asset)
             self.player.replaceCurrentItem(with: item)
             self.endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-                Task { @MainActor in guard AviAudio.owner == .music else { return }; self?.next(auto: true) }
+                Task { @MainActor in
+                    guard AviAudio.owner == .music, let self else { return }
+                    // G51: a source that ends early must not skip the song. Same song, same position, other source.
+                    let pos = self.player.currentTime().seconds
+                    if t.dur > 40, pos.isFinite, pos < Double(t.dur) - 8, self.midRecoveries < 5, self.current?.id == t.id {
+                        self.recoverMidSong(t, at: pos); return
+                    }
+                    self.next(auto: true)
+                }
+            }
+            NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.current?.id == t.id else { return }
+                    self.recoverMidSong(t, at: self.player.currentTime().seconds)
+                }
+            }
+            NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.current?.id == t.id else { return }
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                    guard self.current?.id == t.id, self.isPlaying, self.player.currentItem === item,
+                          self.player.timeControlStatus != .playing else { return }
+                    self.recoverMidSong(t, at: self.player.currentTime().seconds)
+                }
             }
             self.statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
                 Task { @MainActor in
@@ -290,14 +317,29 @@ final class AviModel: ObservableObject {
                 self.updateNowPlaying(t)
                 return
             }
+            if let at = self.resumeAt, at > 1 {
+                self.resumeAt = nil
+                await self.player.seek(to: CMTime(seconds: at, preferredTimescale: 600))
+            }
             self.player.play()
             self.isPlaying = true
         }
+    }
+    // G51: the source broke in the middle. Never another song: reload the SAME song from the same second.
+    private func recoverMidSong(_ t: AviTrack, at pos: Double) {
+        guard midRecoveries < 5, pos.isFinite else { if pos.isFinite { failed(t) }; return }
+        midRecoveries += 1
+        AviPreload.drop(t.id)
+        resumeAt = pos
+        retries += 1   // alternates source: worker, then the phone's own extraction
+        loading = true
+        load(t)
     }
     // A song that won't play is never swapped for another song: retry the same one, then say so.
     private func failed(_ t: AviTrack) {
         AviPreload.drop(t.id)
         guard current?.id == t.id else { return }
+        if position > 2, resumeAt == nil { resumeAt = position }   // G51: a break mid-song resumes there, not from 0
         if retries < 3 {
             retries += 1
             message = "טוען שיר, זה יכול לקחת כמה שניות"
