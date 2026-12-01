@@ -69,7 +69,7 @@ struct FullPlayer: View {
                     .frame(width: side, height: side).clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-                    .scaleEffect(m.isPlaying && !reduceMotion ? 1 : 0.8).animation(.spring(response: 0.4), value: m.isPlaying)
+                    .scaleEffect(m.isPlaying && !reduceMotion ? 1 : 0.87).animation(.spring(response: 0.4), value: m.isPlaying)
                     .id(t.id).transition(.opacity)
 
                     Spacer().frame(height: 38 * s)
@@ -85,7 +85,8 @@ struct FullPlayer: View {
                             AviStarIcon(on: m.isLiked(t)).font(.system(size: 19, weight: .medium)).foregroundStyle(fg)
                         }
                         AviSongMenu(t: t, showExtras: true, onLyrics: { showLyrics = true }) {
-                            Image(systemName: "ellipsis").font(.system(size: 19, weight: .bold)).foregroundStyle(fg)
+                            Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold)).foregroundStyle(fg)
+                                .frame(width: 30, height: 30).overlay(Circle().stroke(fg, lineWidth: 1.8))   // G57 ring (v4)
                         }
                     }.padding(.horizontal, geo.size.width * 0.062)
                     .overlay(alignment: .topLeading) {     // opens UPWARD above the title row, never over the transport controls (user 19:43)
@@ -100,7 +101,7 @@ struct FullPlayer: View {
                                 }
                             }
                             .foregroundStyle(fg).frame(width: 220)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .aviGlass(cornerRadius: 16)   // G57 liquid glass
                             .offset(x: geo.size.width * 0.062, y: -104)
                             .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)))
                         }
@@ -112,7 +113,7 @@ struct FullPlayer: View {
                         AviThinBar(value: (scrub ?? m.position) / max(m.duration, 1), fill: fg, track: track,
                                    onScrub: { scrub = $0 * max(m.duration, 1) },
                                    onCommit: { m.seek($0 * max(m.duration, 1)); scrub = nil })
-                        HStack { Text(fmt(scrub ?? m.position)); Spacer(); Text("-" + fmt(max(0, m.duration - (scrub ?? m.position)))) }
+                        HStack { Text(fmt(scrub ?? m.position)); Spacer(); Text("הרטט האינטראקטיבי אינו זמין").environment(\.layoutDirection, .rightToLeft); Spacer(); Text("-" + fmt(max(0, m.duration - (scrub ?? m.position)))) }
                             .font(.system(size: 11, weight: .medium)).foregroundStyle(sub)
                     }.padding(.horizontal, geo.size.width * 0.062).environment(\.layoutDirection, .leftToRight)
 
@@ -145,7 +146,17 @@ struct FullPlayer: View {
             }.frame(maxWidth: .infinity)
         }
         .contentShape(Rectangle()).onTapGesture { if artistPop { artistPop = false } }
-        .background(wash.ignoresSafeArea().animation(.easeInOut(duration: 0.6), value: tint.color.description))
+        .background {   // G57: blurred cover colours (v4), the old flat wash stays underneath as fallback
+            ZStack {
+                wash.animation(.easeInOut(duration: 0.6), value: tint.color.description)
+                Color.clear.overlay {
+                    AsyncImage(url: m.current?.thumb) { ph in
+                        switch ph { case .success(let i): i.resizable().aspectRatio(contentMode: .fill).scaleEffect(1.7).blur(radius: 60).saturation(1.25); default: Color.clear }
+                    }
+                }.clipped()
+                (dark ? Color.black.opacity(0.35) : Color.white.opacity(0.3))
+            }.ignoresSafeArea()
+        }
         .onAppear { if let t = m.current { tint.load(t) } }
         .onChange(of: m.current?.id) { _ in if let t = m.current { withAnimation(.easeInOut(duration: 0.3)) { tint.load(t) } } }
         .environment(\.layoutDirection, .rightToLeft)
