@@ -9,7 +9,7 @@ private struct AviPlayerPresenter: ViewModifier {
         if #available(iOS 18.0, *) {
             content.fullScreenCover(isPresented: $showFull) { FullPlayer().aviZoomDestination(id: "player", in: ns) }
         } else {
-            content.sheet(isPresented: $showFull) { FullPlayer() }
+            content.fullScreenCover(isPresented: $showFull) { FullPlayer() }
         }
     }
 }
@@ -26,7 +26,7 @@ struct AviRoot: View {
         Group {
             if #available(iOS 26.1, *) {
                 AviRootNative(onExit: onExit, tab: $tab, showFull: $showFull)
-                    .sheet(isPresented: $showFull) { FullPlayer() }
+                    .fullScreenCover(isPresented: $showFull) { FullPlayer() }   // G59: full screen on the iOS 26 path (was .sheet)
                     .overlay(alignment: .bottom) { AviToast().padding(.bottom, 130).allowsHitTesting(false) }
                     .environment(\.layoutDirection, .rightToLeft)
             } else {
