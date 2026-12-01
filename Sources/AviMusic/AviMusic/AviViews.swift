@@ -383,11 +383,11 @@ struct FullPlayer: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(.horizontal, 28).environment(\.layoutDirection, .leftToRight)
                 HStack(spacing: 44) {
-                    Button { m.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 30)) }
+                    AviHoldSeek(direction: -1, image: "backward.fill")   // seek-hold.js: tap = previous song, hold = scrub back
                     Button { m.toggle() } label: {
                         Image(systemName: m.loading ? "ellipsis.circle" : (m.isPlaying ? "pause.fill" : "play.fill")).font(.system(size: 46))
                     }
-                    Button { m.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
+                    AviHoldSeek(direction: 1, image: "forward.fill")     // seek-hold.js: tap = next song, hold = scrub forward
                 }.foregroundStyle(.primary)
                 HStack(spacing: 26) {
                     Menu {
