@@ -51,7 +51,7 @@ struct AlbumView: View {
                 if let a = detail?.artists.joined(separator: ", "), !a.isEmpty {
                     Text(a).font(.system(size: 20)).foregroundStyle(.white.opacity(0.85))
                 }
-                let info = [detail?.kind.isEmpty == false ? (detail?.kind == "album" ? "אלבום" : detail?.kind ?? "") : "", detail?.year ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                let info = [aviKindHe(detail?.kind ?? ""), detail?.year ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 if !info.isEmpty { Text(info).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.65)) }
                 HStack(spacing: 14) {
                     Button { stars.toggle(ref) } label: {
@@ -118,5 +118,15 @@ struct AlbumView: View {
             }
             failed = true
         }
+    }
+}
+
+/// Catalogue kind (any case: "Album", "single", "EP") to Hebrew. Unknown kinds show nothing rather than raw English.
+func aviKindHe(_ kind: String) -> String {
+    switch kind.lowercased() {
+    case "album": return "אלבום"
+    case "single": return "סינגל"
+    case "ep": return "EP"
+    default: return ""
     }
 }
