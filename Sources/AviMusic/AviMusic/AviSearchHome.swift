@@ -37,7 +37,7 @@ struct AviSearchHome: View {
             Circle().fill(.white.opacity(0.14)).frame(width: 120).offset(x: 50, y: -30)   // texture for tiles without a photo
             if let u = photo(for: t) {
                 AsyncImage(url: u) { ph in
-                    if case .success(let i) = ph { i.resizable().aspectRatio(contentMode: .fill).grayscale(1).colorMultiply(t.color).blendMode(.normal) } else { Color.clear }
+                    if case .success(let i) = ph { i.resizable().aspectRatio(contentMode: .fill).grayscale(1).colorMultiply(t.color).blendMode(.normal).aviDrift() } else { Color.clear }
                 }.frame(width: 96, height: 112).clipped().offset(x: 62, y: 8)     // duotone photo bleeding off the right edge
             }
             Text(t.title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).padding(12)
