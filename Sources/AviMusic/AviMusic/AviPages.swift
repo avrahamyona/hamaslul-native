@@ -45,6 +45,7 @@ struct ArtistView: View {
     @EnvironmentObject var m: AviModel
     let artist: AviArtist
     @State private var songs: [AviTrack] = []
+    @State private var top: [AviTrack] = []   // top-songs.js v204: play-count ranked when available
     @State private var releases: [AviAlbumRef] = []
     @State private var similar: [AviArtist] = []
     @State private var loaded = false
@@ -52,20 +53,21 @@ struct ArtistView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                let shown = top.isEmpty ? songs : top   // fallback keeps today's search-based list
                 VStack(spacing: 10) {
                     Cover(url: artist.avatar, size: 140, round: true)
                     Text(artist.name).font(.system(size: 26, weight: .heavy))
-                    if !songs.isEmpty {
-                        Button { m.play(songs[0], in: songs) } label: {
+                    if !shown.isEmpty {
+                        Button { m.play(shown[0], in: shown) } label: {
                             Label("נגן", systemImage: "play.fill").font(.headline).foregroundStyle(.white)
                                 .padding(.horizontal, 28).padding(.vertical, 10).background(aviRed).clipShape(Capsule())
                         }
                     }
                 }.frame(maxWidth: .infinity)
                 if !loaded { ProgressView().frame(maxWidth: .infinity) }
-                if !songs.isEmpty {
+                if !shown.isEmpty {
                     Text("שירים מובילים").font(.title3.bold()).padding(.horizontal, 16)
-                    ForEach(songs.prefix(10)) { t in TrackRow(t: t, list: songs).padding(.horizontal, 16) }
+                    ForEach(shown.prefix(10)) { t in TrackRow(t: t, list: shown).padding(.horizontal, 16) }
                 }
                 ReleaseShelf(title: "אלבומים", items: releases.filter { $0.kind == "album" })
                 ReleaseShelf(title: "סינגלים ו-EP", items: releases.filter { $0.kind != "album" })
@@ -94,7 +96,9 @@ struct ArtistView: View {
             let key = AviAPI.norm(artist.name)
             // songs by this artist first (artist name match), never mixing in other artists' covers
             songs = all.filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }
-            releases = await r; similar = await sim
+            releases = await r
+            top = await AviTopSongs.topSongs(artistId: artist.id, releases: releases)   // empty -> keep the search-based list
+            similar = await sim
             loaded = true
         }
     }
