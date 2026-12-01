@@ -168,6 +168,17 @@ struct AviLibraryView: View {
     var body: some View {
         NavigationStack {
             VStack {
+                NavigationLink { AviImportView() } label: {
+                    HStack {
+                        Text("ייבוא פלייליסט מיוטיוב").font(.headline).foregroundStyle(aviRed)
+                        Spacer()
+                        Image(systemName: "chevron.left").foregroundStyle(.secondary)
+                    }
+                    .padding(14)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+                }
                 Picker("", selection: $seg) { Text("פלייליסטים").tag(0); Text("אהובים").tag(1); Text("היסטוריה").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 16)
                     .toolbar { ToolbarItem(placement: .navigationBarLeading) { NavigationLink { StatsView() } label: { Image(systemName: "chart.bar.fill") } } }
