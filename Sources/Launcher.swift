@@ -92,31 +92,56 @@ struct LauncherView: View {
         .padding(.leading, 12).padding(.top, 4)
     }
 
+    // G50: launcher style C (user pick 20:38, mock preview-launch-C.png). Only the look changed: same greeting, same two entries,
+    // same actions (space = .hamaslul / .avi). Uncompiled, not device-verified.
     private var launcher: some View {
-        VStack(spacing: 18) {
-            Text(store.greeting).font(.system(size: 26, weight: .heavy)).foregroundStyle(T.charcoal)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 30)
-            Spacer()
-            HStack(spacing: 18) {
-                square(title: "חיים שלי", icon: "house.fill", bg: T.charcoal, fg: .white) { space = .hamaslul }
-                square(title: "אבי מיוזיק", icon: "music.note", bg: Color(hex: 0xFA2D48), fg: .white) { space = .avi }
+        ZStack(alignment: .top) {
+            Color.white.ignoresSafeArea()
+            Circle().fill(T.orange.opacity(0.14)).frame(width: 520, height: 520).offset(x: -170, y: -250).allowsHitTesting(false)
+            VStack(spacing: 18) {
+                Text(store.greeting).font(.system(size: 30, weight: .heavy)).foregroundStyle(T.charcoal)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 30)
+                Spacer(minLength: 12)
+                bigCard(title: "חיים שלי", icon: "house.fill") { space = .hamaslul }
+                strip(title: "אבי מיוזיק", icon: "music.note") { space = .avi }
+                Spacer(minLength: 40)
             }
             .padding(.horizontal, 24)
-            Spacer()
         }
-        .background(Color.white)
     }
 
-    private func square(title: String, icon: String, bg: Color, fg: Color, action: @escaping () -> Void) -> some View {
+    private func bigCard(title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 44, weight: .semibold))
-                Text(title).font(.system(size: 20, weight: .heavy))
+            ZStack(alignment: .topLeading) {
+                Circle().fill(.white.opacity(0.18)).frame(width: 170, height: 170).blur(radius: 2).offset(x: -30, y: 120).frame(maxWidth: .infinity, alignment: .trailing)
+                VStack(alignment: .leading) {
+                    Image(systemName: icon).font(.system(size: 64, weight: .semibold))
+                    Spacer()
+                    Text(title).font(.system(size: 34, weight: .heavy))
+                }
+                .padding(24).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .foregroundStyle(fg)
-            .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-            .background(bg)
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity).frame(height: 300)
+            .background(LinearGradient(colors: [T.orange, Color(hex: 0xE5552A)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+            .shadow(color: .black.opacity(0.16), radius: 16, y: 8)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func strip(title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 30, weight: .semibold))
+                Text(title).font(.system(size: 26, weight: .heavy))
+                Spacer()
+            }
+            .foregroundStyle(.white).padding(.horizontal, 24)
+            .frame(maxWidth: .infinity).frame(height: 120)
+            .background(LinearGradient(colors: [Color(hex: 0xFF5A6E), Color(hex: 0xFA2D48)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+            .shadow(color: .black.opacity(0.14), radius: 14, y: 7)
         }
         .buttonStyle(.plain)
     }
