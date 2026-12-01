@@ -122,7 +122,7 @@ jobs:
             sleep 7
             xcrun simctl io "$UDID" screenshot screenshot-$name.png
           done
-          for s in home browse library podcasts loading error stats toast menu; do
+          for s in home browse library podcasts loading error stats toast menu launcher; do
             xcrun simctl terminate "$UDID" app.hamaslul.sheli || true
             xcrun simctl launch "$UDID" app.hamaslul.sheli -aviShot $s
             sleep 7
