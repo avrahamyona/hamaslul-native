@@ -41,64 +41,7 @@ struct ReleaseShelf: View {
     }
 }
 
-struct ArtistView: View {
-    @EnvironmentObject var m: AviModel
-    @EnvironmentObject private var chrome: AviChromeState
-    let artist: AviArtist
-    @State private var songs: [AviTrack] = []
-    @State private var top: [AviTrack] = []   // top-songs.js v204: play-count ranked when available
-    @State private var releases: [AviAlbumRef] = []
-    @State private var similar: [AviArtist] = []
-    @State private var loaded = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                AviScrollProbe()
-                let shown = top.isEmpty ? songs : top   // fallback keeps today's search-based list
-                AviArtistHeader(imageURL: artist.avatar, name: artist.name,
-                                onPlay: shown.isEmpty ? nil : { m.play(shown[0], in: shown) })
-                if !loaded { ProgressView().frame(maxWidth: .infinity) }
-                if !shown.isEmpty {
-                    Text("שירים מובילים").font(.title3.bold()).padding(.horizontal, 16)
-                    ForEach(shown.prefix(10)) { t in TrackRow(t: t, list: shown).padding(.horizontal, 16) }
-                }
-                ReleaseShelf(title: "אלבומים", items: releases.filter { $0.kind == "album" })
-                ReleaseShelf(title: "סינגלים ו-EP", items: releases.filter { $0.kind != "album" })
-                if !similar.isEmpty {
-                    Text("אמנים דומים").font(.title3.bold()).padding(.horizontal, 16)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: 14) {
-                            ForEach(similar) { a in
-                                NavigationLink(value: a) {
-                                    VStack { Cover(url: a.avatar, size: 90, round: true)
-                                        Text(a.name).font(.caption).lineLimit(1).frame(width: 90) }
-                                }.buttonStyle(.aviPress)
-                            }
-                        }.padding(.horizontal, 16)
-                    }.aviFadeIn()
-                }
-            }
-            .padding(.bottom, 90)
-        }
-        .ignoresSafeArea(edges: .top)
-        .navigationBarTitleDisplayMode(.inline)
-        .aviTracksScroll(chrome)
-        .task {
-            async let s = AviAPI.search(artist.name)
-            async let r = AviAPI.releases(artist.id)
-            async let sim = AviAPI.similarArtists(artist.id)
-            let all = await s
-            let key = AviAPI.norm(artist.name)
-            // songs by this artist first (artist name match), never mixing in other artists' covers
-            songs = all.filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }
-            releases = await r
-            top = await AviTopSongs.topSongs(artistId: artist.id, releases: releases)   // empty -> keep the search-based list
-            similar = await sim
-            loaded = true
-        }
-    }
-}
+// G41: ArtistView replaced by AviArtistPage.swift (same struct name/signature).
 
 struct AlbumView: View {
     @EnvironmentObject var m: AviModel
@@ -238,6 +181,7 @@ struct AviSearchB: View {
             }
             .navigationTitle("חיפוש")
             .searchable(text: $q, prompt: "שירים, אמנים, אלבומים")
+            .aviTracksScroll(chrome)
             .onSubmit(of: .search) { let s = q.trimmingCharacters(in: .whitespaces); guard !s.isEmpty else { return }; runSearch(s) }
             .onChange(of: q) { if $0.isEmpty { searched = false; songs = []; artists = []; albums = []; lyricHits = [] } }
             .aviDestinations()
