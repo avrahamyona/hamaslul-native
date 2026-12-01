@@ -38,6 +38,7 @@ struct AviShelfHeader: View {
 struct AviHomeApple: View {
     @EnvironmentObject var m: AviModel
     @EnvironmentObject private var chrome: AviChromeState
+    @Namespace private var zoomNS   // G61: card-to-page zoom for every card in this stack (via .aviZoomNS)
     var onExit: () -> Void
 
     var body: some View {
@@ -45,7 +46,8 @@ struct AviHomeApple: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     AviScrollProbe()
-                    Text("עמוד הבית").font(.system(size: 34, weight: .bold)).padding(.horizontal, 20)
+                    // G61 (OBSERVED s_e3 7-9): no in-scroll title - the bar's LARGE title collapses to a small one on scroll.
+                    Spacer().frame(height: 0)
                     AviHomeShelves(row: .topPicks)            // row 1: בחירות מובילות עבורך
                     if !m.lib.history.isEmpty {                // row 2: הושמעו לאחרונה (unchanged)
                         AviShelfHeader(title: "הושמעו לאחרונה").aviFadeIn()
@@ -91,7 +93,8 @@ struct AviHomeApple: View {
                 }
                 ToolbarItem(placement: .topBarLeading) { Button(action: onExit) { Label("חיים שלי", systemImage: "square.grid.2x2") }.tint(aviRed) }
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("עמוד הבית").navigationBarTitleDisplayMode(.large)   // G61: system collapse on scroll
+            .environment(\.aviZoomNS, zoomNS)
             .aviDestinations()
         }
     }
