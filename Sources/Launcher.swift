@@ -28,6 +28,9 @@ struct LauncherView: View {
             } else if shot == "artist" {
                 // CI only: opens the first catalogue artist for "אייל גולן" so the artist page can be screenshotted.
                 AviArtistShot().environmentObject(avi).environment(\.layoutDirection, .rightToLeft)
+            } else if shot == "player" || shot == "playerpop" {
+                // CI only: the full player with a sample paused song ("playerpop" also opens the artist pop-over).
+                AviPlayerShot().environmentObject(avi).environment(\.layoutDirection, .rightToLeft)
             } else if shot == "menu" {
                 // Static replica of the G5 TrackRow menu items: a Menu cannot be forced open
                 // without a tap, so this lists the same labels/icons for visual verification only.
@@ -176,5 +179,16 @@ struct AviArtistShot: View {
             if let a = artist { ArtistView(artist: a).environmentObject(chrome) } else { ProgressView() }
         }
         .task { artist = await AviAPI.searchArtists("אייל גולן").first }
+    }
+}
+
+struct AviPlayerShot: View {
+    @EnvironmentObject var m: AviModel
+    var body: some View {
+        FullPlayer()
+            .onAppear {
+                m.queue = [AviTrack(id: "fIxoDIR8JNk", title: "שיר לבדיקה", artist: "אייל גולן", dur: 214)]
+                m.index = 0
+            }
     }
 }
