@@ -93,7 +93,7 @@ enum AviHomeSeeds {
         guard let a = await artist(name) else { return [] }
         let sim = Array(await AviAPI.similarArtists(a.id).prefix(8))
         return await withTaskGroup(of: (Int, AviAlbumRef?).self) { g in
-            for (i, s) in sim.enumerated() { g.addTask { (i, await AviAPI.releases(s.id).first { $0.kind == "album" }) } }
+            for (i, s) in sim.enumerated() { g.addTask { (i, await AviAPI.releases(s.id).first { $0.kind.lowercased() == "album" }) } }
             var out: [(Int, AviAlbumRef)] = []
             for await (i, r) in g { if let r { out.append((i, r)) } }
             return out.sorted { $0.0 < $1.0 }.map { $0.1 }
@@ -111,7 +111,7 @@ enum AviHomeSeeds {
     /// More albums from artists he listens to (the second-newest and older ones, so it differs from the "new" row).
     static func more(_ names: [String]) async -> [AviAlbumRef] {
         await withTaskGroup(of: [AviAlbumRef].self) { g in
-            for n in names { g.addTask { guard let a = await artist(n) else { return [] }; return Array(await AviAPI.releases(a.id).filter { $0.kind == "album" }.dropFirst().prefix(2)) } }
+            for n in names { g.addTask { guard let a = await artist(n) else { return [] }; return Array(await AviAPI.releases(a.id).filter { $0.kind.lowercased() == "album" }.dropFirst().prefix(2)) } }
             var out: [AviAlbumRef] = []
             for await r in g { out.append(contentsOf: r) }
             return out
