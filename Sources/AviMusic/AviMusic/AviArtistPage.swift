@@ -166,17 +166,17 @@ struct ArtistView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { if let c = await AviCoverColor.color(for: heroURL) { var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, al: CGFloat = 0; UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &al); tint = Color(red: r * 0.28, green: g * 0.28, blue: b * 0.28) } }
-        .task {
-            async let s = AviAPI.search(artist.name)
-            async let r = AviAPI.releases(artist.id)
-            async let sim = AviAPI.similarArtists(artist.id)
-            let all = await s
+        // G57: four independent loads (the old single task made top songs, similar artists and the spinner wait for the slow Piped search chain).
+        .task {   // releases (worker) -> albums show at once, then top songs
+            releases = await AviAPI.releases(artist.id)
+            loaded = true
+            top = await AviTopSongs.topSongs(artistId: artist.id, releases: releases)
+        }
+        .task { similar = await AviAPI.similarArtists(artist.id) }
+        .task {   // Piped search: only the fallback list for the play button
+            let all = await AviAPI.search(artist.name)
             let key = AviAPI.norm(artist.name)
             songs = all.filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }
-            releases = await r
-            top = await AviTopSongs.topSongs(artistId: artist.id, releases: releases)
-            similar = await sim
-            loaded = true
         }
     }
 }
