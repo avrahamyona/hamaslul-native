@@ -79,3 +79,37 @@ extension View {
         if #available(iOS 18.0, *) { self.navigationTransition(.zoom(sourceID: id, in: ns)) } else { self }
     }
 }
+
+// ---- G61: card-to-page zoom (Apple home OBSERVED s_e2 7-11: the tapped card becomes the page's cover,
+// the rest of home dims away; back shrinks into the card). The namespace travels in the environment so every
+// row in the home stack joins without plumbing; stacks that never set it (search, new, library) keep the plain push.
+private struct AviZoomNSKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+extension EnvironmentValues {
+    var aviZoomNS: Namespace.ID? { get { self[AviZoomNSKey.self] } set { self[AviZoomNSKey.self] = newValue } }
+}
+private struct AviZoomSourceMod: ViewModifier {
+    let id: String
+    @Environment(\.aviZoomNS) private var ns
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), let ns { content.matchedTransitionSource(id: id, in: ns) } else { content }
+    }
+}
+private struct AviZoomDestMod: ViewModifier {
+    let id: String
+    @Environment(\.aviZoomNS) private var ns
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), let ns { content.navigationTransition(.zoom(sourceID: id, in: ns)) } else { content }
+    }
+}
+extension View {
+    func aviZoomSource(id: String) -> some View { modifier(AviZoomSourceMod(id: id)) }
+    func aviZoomDestination(id: String) -> some View { modifier(AviZoomDestMod(id: id)) }
+}
+
+// ---- G61: mini-player -> full player on the iOS 26 fullScreenCover path. A cover has no zoom-transition API,
+// so the mini art's global frame is reported here and the player itself grows out of it (approximation, ESTIMATE).
+struct AviMiniArtKey: PreferenceKey { static var defaultValue: CGRect = .zero; static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() } }
+@MainActor final class AviZoomBridge: ObservableObject {
+    static let shared = AviZoomBridge()
+    @Published var miniArt: CGRect = .zero
+}
