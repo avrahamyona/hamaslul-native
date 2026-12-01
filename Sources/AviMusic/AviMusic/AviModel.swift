@@ -91,6 +91,8 @@ final class AviModel: ObservableObject {
     private var midRecoveries = 0
     private var itemObs: [NSObjectProtocol] = []   // per-item stall/failure observers; removed on every load
     private var preloadedItem: (id: String, item: AVPlayerItem)?   // GF1: next song's item, resolved in the last 25 s
+    private var preloadedViaWorker = false   // G68: a worker-resolved preloaded item is dropped when the worker window goes bad
+    private var currentViaWorker = false     // G68: set per load attempt; a failure marks the worker window bad
     private var nextLoader: YTLoader?              // keeps a pre-resolved YT stream's loader alive
     private var preloadTask: Task<Void, Never>?
 
@@ -122,7 +124,8 @@ final class AviModel: ObservableObject {
                 // Preparation only - never changes what plays. Skipped in shuffle (the pick is random).
                 if self.isPlaying, !self.loading, !self.shuffleOn, self.duration > 40,
                    self.position >= self.duration - 25, self.preloadedItem == nil, self.preloadTask == nil,
-                   self.queue.indices.contains(self.index + 1) {
+                   self.queue.indices.contains(self.index + 1),
+                   AviWorkers.isHealthy, (self.player.currentItem?.isPlaybackLikelyToKeepUp) != false {   // G68: no resolving through a sick worker / while the current song starves
                     self.prebufferNext(self.queue[self.index + 1])
                 }
                 if self.autoMixOn { self.maybeAutoMix() }   // G63: crossfade starts in the last seconds, when the next item is already resolved (GF1)
@@ -283,10 +286,11 @@ final class AviModel: ObservableObject {
     private func prebufferNext(_ t: AviTrack) {
         preloadTask = Task { [weak self] in
             guard let self else { return }
+            self.preloadedViaWorker = false   // G68: reset per resolution round
             var asset: AVURLAsset?
             var w = AviPreload.cachedWorker(t.id)
             if w == nil { w = await AviWorkers.pick(t.id) }
-            if let w { asset = AVURLAsset(url: w) }
+            if let w { asset = AVURLAsset(url: w); self.preloadedViaWorker = true }
             if asset == nil, let f = await YTExtract.resolve(t.id) {
                 let l = YTLoader(f)
                 self.nextLoader = l
@@ -319,14 +323,14 @@ final class AviModel: ObservableObject {
         if lib.history.count > 200 { lib.history.removeLast(lib.history.count - 200) }
         load(t)
         prepareUpcoming()
-        ensureUpcoming()   // G64: top the queue back up to 10 ahead
-        updateNowPlaying(t)
+        updateNowPlaying(t)   // G68: ensureUpcoming moved to readyToPlay - the related-songs fetch no longer competes with the song's first bytes
     }
     private var loader: YTLoader?
     // attempt 0: on-device extraction (the phone's own IP is not bot-blocked); 1: worker; 2: device again; 3: worker.
     func load(_ t: AviTrack) {   // internal (was private): AviResume.swift restores through it
         cancelMix()   // G63
         player.volume = 1
+        currentViaWorker = false   // G68
         if let o = endObs { NotificationCenter.default.removeObserver(o); endObs = nil }
         for o in itemObs { NotificationCenter.default.removeObserver(o) }
         itemObs = []
@@ -339,9 +343,11 @@ final class AviModel: ObservableObject {
             // Retries and cold-start resume always resolve fresh (another source / a seek point).
             var preItem: AVPlayerItem?
             if !useDevice, self.resumeAt == nil, self.pauseAfterLoad == nil,
-               let pre = self.preloadedItem, pre.id == t.id {
+               let pre = self.preloadedItem, pre.id == t.id,
+               AviWorkers.isHealthy || !self.preloadedViaWorker {   // G68: a worker-sourced preloaded item is skipped while the worker is sick
                 preItem = pre.item
                 self.preloadedItem = nil
+                self.currentViaWorker = self.preloadedViaWorker
                 self.loader = self.nextLoader   // the stream's loader must outlive the handoff
                 self.nextLoader = nil
             }
@@ -353,10 +359,10 @@ final class AviModel: ObservableObject {
                 a.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
                 chosen = a
             }
-            if preItem == nil, chosen == nil {
+            if preItem == nil, chosen == nil, AviWorkers.isHealthy {   // G68: sick window -> straight to the phone's own extraction, no 12 s probes or trickling URLs
                 var w = AviPreload.cachedWorker(t.id)        // prepared source, like the site's loadTrack cache check
                 if w == nil { w = (retries == 0 && self.resumeAt == nil) ? AviWorkers.url(AviWorkers.hosts[1], t.id) : await AviWorkers.pick(t.id) }   // G52: first try plays at once from the audio worker, no pre-probe; any failure falls to the probed path
-                if let w { chosen = AVURLAsset(url: w) }
+                if let w { chosen = AVURLAsset(url: w); self.currentViaWorker = true }
             }
             if preItem == nil, chosen == nil, !useDevice, let f = await YTExtract.resolve(t.id) {
                 let l = YTLoader(f)
@@ -397,7 +403,13 @@ final class AviModel: ObservableObject {
         }
     }
     // G51: the source broke in the middle. Never another song: reload the SAME song from the same second.
+    private func workerFailed() {   // G68
+        guard currentViaWorker else { return }
+        AviWorkers.markBad()
+        if preloadedViaWorker { preloadedItem = nil; nextLoader = nil }   // do not lock the next song into the sick worker
+    }
     private func recoverMidSong(_ t: AviTrack, at pos: Double) {
+        workerFailed()   // G68
         // GF1: retries exhausted at 90%+ of the song - it ended for the listener, advance like a natural end.
         guard midRecoveries < 5, pos.isFinite else {
             if pos.isFinite {
@@ -416,6 +428,7 @@ final class AviModel: ObservableObject {
     }
     // A song that won't play is never swapped for another song: retry the same one, then say so.
     private func failed(_ t: AviTrack) {
+        workerFailed()   // G68
         AviPreload.drop(t.id)
         guard current?.id == t.id else { return }
         if position > 2, resumeAt == nil { resumeAt = position }   // G51: a break mid-song resumes there, not from 0
@@ -555,7 +568,7 @@ final class AviModel: ObservableObject {
         itemObs.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.current?.id == t.id else { return }
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                try? await Task.sleep(nanoseconds: 4_000_000_000)   // G68: was 10 s; a trickling (throttled) source made every song sit silent for 10 s before the same-song retry
                 guard self.current?.id == t.id, self.isPlaying, self.player.currentItem === item,
                       self.player.timeControlStatus != .playing else { return }
                 self.recoverMidSong(t, at: self.player.currentTime().seconds)
@@ -564,7 +577,7 @@ final class AviModel: ObservableObject {
         statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
             Task { @MainActor in
                 guard let self else { return }
-                if it.status == .readyToPlay { self.loading = false; self.message = nil }
+                if it.status == .readyToPlay { self.loading = false; self.message = nil; self.ensureUpcoming() }   // G64 refill fires here (G68)
                 if it.status == .failed { self.failed(t) }
             }
         }
