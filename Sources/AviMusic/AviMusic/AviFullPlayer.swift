@@ -69,7 +69,7 @@ struct FullPlayer: View {
                     .frame(width: side, height: side).clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-                    .scaleEffect(m.isPlaying && !reduceMotion ? 1 : 0.92).animation(.spring(response: 0.4), value: m.isPlaying)
+                    .scaleEffect(m.isPlaying && !reduceMotion ? 1 : 0.8).animation(.spring(response: 0.4), value: m.isPlaying)
                     .id(t.id).transition(.opacity)
 
                     Spacer().frame(height: 38 * s)
