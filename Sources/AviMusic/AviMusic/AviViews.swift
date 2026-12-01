@@ -104,7 +104,7 @@ struct TrackRow: View {
                 }
                 Spacer()
                 Menu {
-                    Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהאהובים" : "אהבתי", systemImage: m.isLiked(t) ? "heart.slash" : "heart") }
+                    Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהספריה" : "הוסף לספריה", systemImage: m.isLiked(t) ? "star.slash" : "star") }
                     Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
                     Button { m.station(from: t); m.flash("מתחילה תחנה מהשיר") } label: { Label("יצירת תחנה", systemImage: "dot.radiowaves.left.and.right") }
                     Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
