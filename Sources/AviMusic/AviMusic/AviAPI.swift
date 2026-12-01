@@ -106,6 +106,6 @@ enum AviAPI {
             if norm(t.title) == seedTitle { continue }
             out.append(t)
         }
-        return Array(out.prefix(25))
+        return Array(uniqueSongs(out).prefix(25))
     }
 }
