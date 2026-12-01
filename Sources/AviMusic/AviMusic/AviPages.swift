@@ -81,6 +81,7 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .aviTracksScroll(chrome)
         .task {
+            AviVisits.shared.record(ref)      // G47: albums he opened feed the "עוד כמו" rows
             for attempt in 0..<3 {            // the catalogue source rate-limits; retry before giving up
                 if let d = await AviAPI.album(ref.id) { detail = d; return }
                 try? await Task.sleep(nanoseconds: UInt64(1_000_000_000 * (attempt + 1)))
