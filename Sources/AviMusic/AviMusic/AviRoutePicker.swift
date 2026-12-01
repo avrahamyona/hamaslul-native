@@ -8,8 +8,8 @@ import AVKit
 struct AviRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
-        v.tintColor = UIColor.secondaryLabel
-        v.activeTintColor = UIColor(named: "AccentColor") ?? .systemRed
+        v.tintColor = .white   // G60: white
+        v.activeTintColor = .white
         return v
     }
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
