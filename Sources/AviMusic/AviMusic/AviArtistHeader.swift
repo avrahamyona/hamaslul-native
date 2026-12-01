@@ -10,14 +10,22 @@ struct AviArtistHeader: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            AsyncImage(url: imageURL) { ph in
-                switch ph {
-                case .success(let i): i.resizable().aspectRatio(contentMode: .fill)
-                default: Color(.secondarySystemFill)
-                }
+            // G39 §16: stretchy header — pulling down stretches the photo (parallax).
+            GeometryReader { g in
+                let minY = g.frame(in: .global).minY
+                ZStack(alignment: .bottom) {
+                    AsyncImage(url: imageURL) { ph in
+                        switch ph {
+                        case .success(let i): i.resizable().aspectRatio(contentMode: .fill)
+                        default: Color(.secondarySystemFill)
+                        }
+                    }
+                    .frame(width: g.size.width, height: 380 + max(0, minY)).clipped()
+                    LinearGradient(colors: [.clear, Color(.systemBackground)], startPoint: .init(x: 0.5, y: 0.45), endPoint: .bottom)
+                        .frame(height: 380 + max(0, minY))
+                }.offset(y: min(0, -minY))
             }
-            .frame(maxWidth: .infinity).frame(height: 380).clipped()
-            LinearGradient(colors: [.clear, Color(.systemBackground)], startPoint: .init(x: 0.5, y: 0.45), endPoint: .bottom)
+            .frame(height: 380).clipped()
             VStack(alignment: .leading, spacing: 10) {
                 Text(name).font(.system(size: 34, weight: .bold)).lineLimit(2)
                 if let onPlay {
@@ -26,7 +34,7 @@ struct AviArtistHeader: View {
                             .foregroundStyle(scheme == .dark ? Color.black : Color.white)
                             .frame(width: 52, height: 52)
                             .background(Circle().fill(scheme == .dark ? Color.white : aviRed))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.aviPress)
                 }
             }.padding(.horizontal, 20).padding(.bottom, 8)
         }
