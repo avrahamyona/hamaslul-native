@@ -55,6 +55,8 @@ final class AviModel: ObservableObject {
     private var statusObs: NSKeyValueObservation?
     private var retries = 0
     var pauseAfterLoad: Double?   // cold-start resume: AviResume.swift arms this before load(); internal (not private) so the extension can set it
+    private var altList: [AviTrack]?   // source-health.js: nil = not searched yet, [] = searched/in flight, non-empty = alternates to try
+    private var altAttempts = 0
 
     var current: AviTrack? { queue.indices.contains(index) ? queue[index] : nil }
 
@@ -178,6 +180,8 @@ final class AviModel: ObservableObject {
     private func start() {
         guard let t = current else { return }
         retries = 0
+        altList = nil
+        altAttempts = 0
         message = nil
         AviAudio.owner = .music
         NotificationCenter.default.post(name: .aviMusicStarted, object: nil)
@@ -263,6 +267,27 @@ final class AviModel: ObservableObject {
             message = "טוען שיר, זה יכול לקחת כמה שניות"
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); if self.current?.id == t.id { self.load(t) } }
         } else {
+            // source-health.js: never another song - only another recording of THIS song, at most 6.
+            if altAttempts < 6, let list = altList, !list.isEmpty {
+                altList = Array(list.dropFirst())
+                altAttempts += 1
+                retries = 0
+                message = "מחפש הקלטה אחרת"
+                queue[index] = AviTrack(id: list[0].id, title: t.title, artist: t.artist, dur: t.dur)   // display identity preserved
+                load(queue[index])
+                return
+            }
+            if altAttempts < 6, altList == nil {
+                message = "מחפש הקלטה אחרת"
+                altList = []   // search in flight; re-entries do not re-search
+                Task {
+                    let alts = await AviAltRec.otherSongRecordings(t).filter { $0.id != t.id }
+                    guard self.current?.id == t.id else { return }
+                    self.altList = alts
+                    self.failed(t)
+                }
+                return
+            }
             loading = false; isPlaying = false
             message = "השיר לא זמין כרגע במקורות הישירים. לא עברנו לשיר אחר."
         }
