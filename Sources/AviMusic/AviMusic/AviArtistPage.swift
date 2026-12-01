@@ -17,8 +17,9 @@ struct ArtistView: View {
     @State private var releases: [AviAlbumRef] = []
     @State private var similar: [AviArtist] = []
     @State private var loaded = false
+    @State private var showAllTop = false
 
-    private var latest: AviAlbumRef? { releases.max { (Int($0.year) ?? 0) < (Int($1.year) ?? 0) } }
+    private var latest: AviAlbumRef? { releases.enumerated().sorted { (Int($0.element.year) ?? 0, -$0.offset) > (Int($1.element.year) ?? 0, -$1.offset) }.first?.element }   // newest year; ties keep catalogue order. Only the year exists in the data, not the day.
 
     var body: some View {
         let shown = top.isEmpty ? songs : top
@@ -72,9 +73,10 @@ struct ArtistView: View {
                 }
 
                 if !shown.isEmpty {
-                    HStack(spacing: 4) { Text("שירים מובילים").font(.system(size: 22, weight: .bold)); Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(.secondary); Spacer() }.padding(.horizontal, 20)
-                    ForEach(shown.prefix(10)) { t in TrackRow(t: t, list: shown).padding(.horizontal, 20) }
+                    Button { showAllTop = true } label: { HStack(spacing: 4) { Text("שירים מובילים").font(.system(size: 22, weight: .bold)); Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(.secondary); Spacer() }.contentShape(Rectangle()) }.buttonStyle(.plain).padding(.horizontal, 20)
+                    ForEach(shown.prefix(5)) { t in TrackRow(t: t, list: shown).padding(.horizontal, 20) }
                 }
+                Spacer().frame(height: 18)
                 ReleaseShelf(title: "אלבומים", items: releases.filter { $0.kind == "album" })
                 ReleaseShelf(title: "סינגלים ו-EP", items: releases.filter { $0.kind != "album" })
                 if !similar.isEmpty {
@@ -93,6 +95,13 @@ struct ArtistView: View {
             }.padding(.bottom, 190)
         }
         .ignoresSafeArea(edges: .top)
+        .sheet(isPresented: $showAllTop) {
+            NavigationStack {
+                List { ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
+                    HStack(spacing: 10) { Text("\(i + 1)").foregroundStyle(.secondary).frame(width: 26); TrackRow(t: t, list: shown) }.listRowSeparator(.hidden)
+                } }.listStyle(.plain).navigationTitle("שירים מובילים").navigationBarTitleDisplayMode(.inline)
+            }.environment(\.layoutDirection, .rightToLeft)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task {
             async let s = AviAPI.search(artist.name)
