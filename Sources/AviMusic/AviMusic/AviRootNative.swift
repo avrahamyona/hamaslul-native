@@ -7,7 +7,7 @@ import SwiftUI
 // tabViewBottomAccessoryPlacement): the builder's CI is the first check; if one name is wrong, drop this file and
 // the #available branch, the custom layer still works.
 
-@available(iOS 26.0, *)
+@available(iOS 26.1, *)
 struct AviRootNative: View {
     @EnvironmentObject var m: AviModel
     var onExit: () -> Void
@@ -27,7 +27,7 @@ struct AviRootNative: View {
     }
 }
 
-@available(iOS 26.0, *)
+@available(iOS 26.1, *)
 struct AviNativeMini: View {
     @EnvironmentObject var m: AviModel
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
