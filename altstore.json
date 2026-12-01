@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.31",
+          "date": "2026-12-01T14:57:16Z",
+          "size": 1548742,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.31/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Apple Music look across the app: new home (hero, recently played, moods), new-tab hero+shelf, album/playlist/artist headers with play pills, library recent grid + songs pills, search start page with recents and categories, full-player volume bar + route name, cover art fills without black bars, stronger floating capsules",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.30",
           "date": "2026-12-01T12:14:00Z",
           "size": 1472083,
