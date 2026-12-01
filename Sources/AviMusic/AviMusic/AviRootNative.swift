@@ -19,7 +19,8 @@ struct AviRootNative: View {
             Tab("חדש", systemImage: "square.grid.2x2.fill", value: 1) { AviBrowse() }
             Tab("פודקאסטים", systemImage: "mic.fill", value: 2) { PodcastsTab() }
             Tab("ספריה", systemImage: "music.note.list", value: 3) { AviLibraryView() }
-            Tab(value: 4, role: .search) { AviSearchB() } label: { Label("חיפוש", systemImage: "magnifyingglass") }
+            // G43: search is a NORMAL tab (not role: .search) so it stays inside the same bar and the field stays at the top (user 18:45).
+            Tab("חיפוש", systemImage: "magnifyingglass", value: 4) { AviSearchB() }
         }
         .tint(aviRed)
         .tabBarMinimizeBehavior(.onScrollDown)
