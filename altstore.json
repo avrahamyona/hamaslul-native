@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.20",
+          "date": "2026-12-01T06:21:43Z",
+          "size": 1259674,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.20/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Import a YouTube playlist into your library with a link",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.19",
           "date": "2026-12-01T05:55:43Z",
           "size": 1239232,
