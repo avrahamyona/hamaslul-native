@@ -203,7 +203,7 @@ struct AviNewItemsRow: View {
     @EnvironmentObject var m: AviModel
     @ObservedObject private var stars = AviStarStore.shared
     var body: some View {
-        let names = Array(AviDaily.shuffled(Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(10)), salt: 8).prefix(8))
+        let names = Array(AviDaily.shuffled(Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(12)), salt: 8).prefix(10))
         if !names.isEmpty { AviAlbumShelf(title: "חדש") { await AviHomeSeeds.newest(names) }.id(names.joined()) }
     }
 }
@@ -225,7 +225,7 @@ struct AviFavArtistsRow: View {
     var body: some View {
         if !stars.artists.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                HStack { Text("האמנים האהובים עליך").font(.system(size: 22, weight: .bold)); Spacer() }.padding(.horizontal, 20)
+                HStack { Text("אמנים מועדפים").font(.system(size: 22, weight: .bold)); Spacer() }.padding(.horizontal, 20)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 16) {
                         ForEach(stars.artistValues) { a in
@@ -255,7 +255,7 @@ struct AviItemRow: View {
             VStack(alignment: .leading, spacing: 12) {
                 AviLinkHeader(title: title, items: list)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 13) { ForEach(list) { it in NavigationLink { AviItemListPage(item: it) } label: { AviBigCard(item: it) }.buttonStyle(.aviPress) } }
+                    HStack(spacing: 13) { ForEach(aviRecolor(list)) { it in NavigationLink { AviItemListPage(item: it) } label: { AviBigCard(item: it) }.buttonStyle(.aviPress) } }
                         .padding(.horizontal, 20)
                 }
             }.aviFadeIn()
@@ -302,5 +302,26 @@ enum AviQueryRows {
         case 17..<22: return [AviShelfItem(title: "ערב רגוע", artists: ["שירים רגועים"], hue: [Color(hex: 0x7A3AD9), Color(hex: 0xC93A7A)], query: "שירי ערב רגועים")]
         default: return [AviShelfItem(title: "לפני השינה", artists: ["שירים שקטים"], hue: [Color(hex: 0x1F2430), Color(hex: 0x2E7BD9)], query: "שירים רגועים לפני השינה")]
         }
+    }
+}
+
+// P3: "שירים לפי אמנים": one card per top artist (query on the artist name). Cards are recoloured, no repeats in the row.
+struct AviByArtistRow: View {
+    @EnvironmentObject var m: AviModel
+    @ObservedObject private var stars = AviStarStore.shared
+    var body: some View {
+        let names = Array(AviTaste.topArtists(liked: m.lib.liked).prefix(10))
+        if names.count >= 3 {
+            AviItemRow(title: "שירים לפי אמנים", items: names.map { AviShelfItem(title: $0, artists: [$0], hue: aviRowPalette[0], query: $0) })
+        }
+    }
+}
+
+// P3: "שירים לפי אלבומים": albums he opened (AviVisits), up to 10.
+struct AviByAlbumRow: View {
+    @ObservedObject private var visits = AviVisits.shared
+    var body: some View {
+        let list = Array(visits.albums.prefix(10))
+        if list.count >= 2 { AviAlbumShelf(title: "שירים לפי אלבומים") { list }.id(list.map { $0.id }.joined()) }
     }
 }
