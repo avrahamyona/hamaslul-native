@@ -112,6 +112,11 @@ final class AviModel: ObservableObject {
         lib.playlists[i].tracks.removeAll { $0.id == t.id }
     }
 
+    func moveInPlaylist(_ id: Int, from: IndexSet, to: Int) {
+        guard let i = lib.playlists.firstIndex(where: { $0.id == id }) else { return }
+        lib.playlists[i].tracks.move(fromOffsets: from, toOffset: to)
+    }
+
     // MARK: Station (radio): a seed song, then similar songs only.
     func station(from t: AviTrack) { play(t) }
 
@@ -177,6 +182,15 @@ final class AviModel: ObservableObject {
         let before = safe.filter { $0 < index }.count
         queue.remove(atOffsets: safe)
         index -= before
+    }
+
+    /// Clear the queue around the song that is playing. The current track is never removed
+    /// mid-play; with nothing queued beyond it there is nothing to clear.
+    func clearQueue() {
+        guard queue.indices.contains(index), queue.count > 1 else { return }
+        queue = [queue[index]]
+        index = 0
+        flash("התור נוקה")
     }
     func jump(to i: Int) { guard queue.indices.contains(i) else { return }; index = i; start() }
 
