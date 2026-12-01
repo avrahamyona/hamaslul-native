@@ -22,7 +22,7 @@ struct ReleaseShelf: View {
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text(title).font(.title3.bold()).padding(.horizontal, 16)
+                Text(title).font(.title3.bold()).padding(.horizontal, 16).aviFadeIn()
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items) { a in
@@ -32,10 +32,10 @@ struct ReleaseShelf: View {
                                     Text(a.title).font(.footnote).lineLimit(2).frame(width: 150, alignment: .leading)
                                     Text(a.year.isEmpty ? a.artistName : a.year).font(.caption2).foregroundStyle(.secondary)
                                 }
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.aviPress)
                         }
-                    }.padding(.horizontal, 16)
-                }
+                    }.padding(.horizontal, 16).scrollTargetLayout()
+                }.scrollTargetBehavior(.viewAligned).aviFadeIn()
             }
         }
     }
@@ -43,6 +43,7 @@ struct ReleaseShelf: View {
 
 struct ArtistView: View {
     @EnvironmentObject var m: AviModel
+    @EnvironmentObject private var chrome: AviChromeState
     let artist: AviArtist
     @State private var songs: [AviTrack] = []
     @State private var top: [AviTrack] = []   // top-songs.js v204: play-count ranked when available
@@ -53,6 +54,7 @@ struct ArtistView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                AviScrollProbe()
                 let shown = top.isEmpty ? songs : top   // fallback keeps today's search-based list
                 AviArtistHeader(imageURL: artist.avatar, name: artist.name,
                                 onPlay: shown.isEmpty ? nil : { m.play(shown[0], in: shown) })
@@ -71,16 +73,17 @@ struct ArtistView: View {
                                 NavigationLink(value: a) {
                                     VStack { Cover(url: a.avatar, size: 90, round: true)
                                         Text(a.name).font(.caption).lineLimit(1).frame(width: 90) }
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(.aviPress)
                             }
                         }.padding(.horizontal, 16)
-                    }
+                    }.aviFadeIn()
                 }
             }
             .padding(.bottom, 90)
         }
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .aviTracksScroll(chrome)
         .task {
             async let s = AviAPI.search(artist.name)
             async let r = AviAPI.releases(artist.id)
@@ -99,6 +102,7 @@ struct ArtistView: View {
 
 struct AlbumView: View {
     @EnvironmentObject var m: AviModel
+    @EnvironmentObject private var chrome: AviChromeState
     let ref: AviAlbumRef
     @State private var detail: AviAlbumDetail?
     @State private var failed = false
@@ -106,6 +110,7 @@ struct AlbumView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
+                AviScrollProbe()
                 AviCollectionHeader(coverURL: ref.thumb ?? detail?.tracks.first?.thumb,
                     title: detail?.title ?? ref.title,
                     subtitle: detail?.artists.joined(separator: ", ") ?? "",
@@ -123,7 +128,7 @@ struct AlbumView: View {
                             }.buttonStyle(.plain)
                         }.padding(.horizontal, 16).padding(.vertical, 4)
                         Divider().padding(.leading, 52)
-                    }
+                    }.aviFadeIn()
                 } else if failed {
                     Text("רשימת השירים לא זמינה כרגע").foregroundStyle(.secondary)
                 } else { ProgressView() }
@@ -131,6 +136,7 @@ struct AlbumView: View {
             .padding(.vertical, 16).padding(.bottom, 90)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .aviTracksScroll(chrome)
         .task {
             for attempt in 0..<3 {            // the catalogue source rate-limits; retry before giving up
                 if let d = await AviAPI.album(ref.id) { detail = d; return }
@@ -150,6 +156,7 @@ extension View {
 
 struct AviSearchB: View {
     @EnvironmentObject var m: AviModel
+    @EnvironmentObject private var chrome: AviChromeState
     @State private var q = ""
     @State private var songs: [AviTrack] = []
     @State private var artists: [AviArtist] = []
@@ -164,6 +171,7 @@ struct AviSearchB: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    AviScrollProbe()
                     if !searched { AviSearchHome { s in q = s; runSearch(s) } }
                     if searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -172,9 +180,9 @@ struct AviSearchB: View {
                                     Button { filter = f } label: { Text(f.label).searchChip(active: filter == f) }
                                 }
                             }.padding(.horizontal, 16)
-                        }
+                        }.animation(.easeInOut(duration: 0.15), value: filter)
                     }
-                    if busy { ProgressView().frame(maxWidth: .infinity) }
+                    if busy { ProgressView().frame(maxWidth: .infinity).transition(.opacity) }
                     if searched && !busy && songs.isEmpty && artists.isEmpty { Text("לא נמצאו תוצאות").foregroundStyle(.secondary).padding(16) }
                     if let a = artists.first, filter.showsArtists {
                         NavigationLink(value: a) {
