@@ -119,54 +119,90 @@ enum AviLyrics {
     }
 }
 
+// G46: lyrics screen like Apple Music (user approved preview-lyrics-v1.png 19:46). Line-by-line, only when timestamps exist;
+// untimed text is plain white, never given made-up times. Uncompiled.
 struct LyricsView: View {
     @EnvironmentObject var m: AviModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var tint = AviArtTint()
     @State private var lines: [LyricLine] = []
     @State private var synced = false
     @State private var instrumental = false
     @State private var state = 0   // 0 loading, 1 ready, 2 none
 
-    private var activeId: Int? {
+    private var dark: Bool { scheme == .dark }
+    private var fg: Color { dark ? .white : Color(white: 0.11) }
+    private var sub: Color { dark ? Color.white.opacity(0.65) : Color.black.opacity(0.55) }
+    private var activeIndex: Int? {
         guard synced else { return nil }
-        return lines.last(where: { ($0.time ?? .infinity) <= m.position + 0.3 })?.id
+        return lines.lastIndex(where: { ($0.time ?? .infinity) <= m.position + 0.3 })
     }
+    private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(m.current?.title ?? "").font(.headline).lineLimit(1)
-                    Text(m.current?.artist ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        ZStack {
+            LinearGradient(colors: [dark ? tint.color.opacity(0.75) : tint.color.opacity(0.28),
+                                    dark ? Color(red: 0.07, green: 0.05, blue: 0.05) : Color(red: 0.99, green: 0.95, blue: 0.93)],
+                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            VStack(spacing: 0) {
+                Capsule().fill(sub.opacity(0.6)).frame(width: 36, height: 5).padding(.top, 8)
+                if let t = m.current {
+                    HStack(spacing: 12) {
+                        Art(t: t, size: 48).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.title).font(.system(size: 17, weight: .bold)).foregroundStyle(fg).lineLimit(1)
+                            Text(t.artist).font(.system(size: 15)).foregroundStyle(sub).lineLimit(1)
+                        }
+                        Spacer()
+                        Button { m.toggleLike(t) } label: { AviStarIcon(on: m.isLiked(t)).font(.system(size: 19, weight: .medium)).foregroundStyle(fg) }
+                        AviSongMenu(t: t, showExtras: true) { Image(systemName: "ellipsis").font(.system(size: 19, weight: .bold)).foregroundStyle(fg).frame(width: 32, height: 32) }
+                    }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 8)
                 }
-                Spacer()
-                Button("סגור") { dismiss() }.tint(aviRed)
-            }.padding(16)
-            Divider()
-            if state == 0 { Spacer(); ProgressView(); Spacer() }
-            else if state == 2 { Spacer(); Text(instrumental ? "שיר אינסטרומנטלי" : "אין מילים זמינות לשיר הזה").foregroundStyle(.secondary); Spacer() }
-            else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            ForEach(lines) { l in
-                                Text(l.text.isEmpty ? " " : l.text)
-                                    .font(.system(size: 26, weight: .bold))
-                                    .foregroundStyle(synced ? (l.id == activeId ? Color.primary : Color.secondary.opacity(0.4)) : Color.primary)
-                                    .onTapGesture { if let t = l.time { m.seek(t) } }
-                                    .id(l.id)
-                            }
-                        }.padding(24).padding(.bottom, 120)
-                        .animation(.easeInOut(duration: 0.3), value: activeId)
-                    }
-                    .onChange(of: activeId) { _, id in
-                        if let id { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .center) } }
+                if state == 0 { Spacer(); ProgressView(); Spacer() }
+                else if state == 2 { Spacer(); Text(instrumental ? "שיר אינסטרומנטלי" : "אין מילים זמינות לשיר הזה").foregroundStyle(sub); Spacer() }
+                else {
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            LazyVStack(alignment: .leading, spacing: 22) {
+                                ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
+                                    let d = activeIndex.map { abs(i - $0) } ?? 0
+                                    Text(l.text.isEmpty ? "♪" : l.text)
+                                        .font(.system(size: 30, weight: .bold))
+                                        .foregroundStyle(synced ? fg.opacity(d == 0 ? 1 : max(0.22, 0.55 - Double(d) * 0.1)) : fg)
+                                        .blur(radius: synced && d > 2 ? min(2.5, Double(d - 2) * 0.8) : 0)
+                                        .scaleEffect(synced && d == 0 ? 1.0 : 0.96, anchor: .leading)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture { if let t = l.time { m.seek(t) } }
+                                        .id(l.id)
+                                }
+                            }.padding(.horizontal, 26).padding(.top, 40).padding(.bottom, 160)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: activeIndex)
+                        }
+                        .onChange(of: activeIndex) { _, i in
+                            if let i, lines.indices.contains(i) { withAnimation(.easeInOut(duration: 0.4)) { proxy.scrollTo(lines[i].id, anchor: UnitPoint(x: 0.5, y: 0.3)) } }
+                        }
                     }
                 }
+                VStack(spacing: 4) {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(sub.opacity(0.35))
+                            Capsule().fill(fg).frame(width: max(0, min(1, m.position / max(m.duration, 1))) * g.size.width)
+                        }
+                    }.frame(height: 4)
+                    HStack { Text(fmt(m.position)); Spacer(); Text("-" + fmt(max(0, m.duration - m.position))) }
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(sub)
+                }.padding(.horizontal, 26).padding(.vertical, 14).environment(\.layoutDirection, .leftToRight)
             }
         }
         .environment(\.layoutDirection, .rightToLeft)
+        .onAppear { if let t = m.current { tint.load(t) } }
+        .onChange(of: m.current?.id) { _, _ in if let t = m.current { tint.load(t) } }
         .task(id: m.current?.id) {
-            state = 0
+            state = 0; instrumental = false
             guard let t = m.current else { state = 2; return }
             if let r = await AviLyrics.fetch(for: t) {
                 if r.instrumental { instrumental = true; state = 2 }
