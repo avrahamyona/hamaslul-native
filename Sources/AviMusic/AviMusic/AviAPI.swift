@@ -88,11 +88,12 @@ enum AviAPI {
                 if let t = map(it), seen.insert(t.id).inserted { out.append(t) }
             }
         }
-        // stable relevance sort
-        return out.enumerated().sorted { a, b in
+        // stable relevance sort, then v226 name-match ranking (AviSearchRank.swift)
+        let sorted = out.enumerated().sorted { a, b in
             let sa = score(a.element, q), sb = score(b.element, q)
             return sa != sb ? sa > sb : a.offset < b.offset
         }.map { $0.element }
+        return rankResults(sorted, q)
     }
 
     // Similar songs for autoplay (relatedStreams of the seed), different titles only.
