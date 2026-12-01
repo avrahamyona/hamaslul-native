@@ -19,10 +19,32 @@ enum AviNav {
     }
     static func album(for t: AviTrack) async -> AviAlbumRef? {
         let cands = Array(await AviAPI.searchAlbums("\(t.artist) \(t.title)").prefix(4))
-        return await withTaskGroup(of: AviAlbumRef?.self) { g in
+        if let hit = await memberAlbum(cands, id: t.id) { return hit }
+        // song-albums.js: when the title search cannot surface the album, walk the artist's
+        // own releases (non-live, "חלק" volumes last, newest first), up to 16 candidates in
+        // batches of 4, and keep only exact playlist membership - never title similarity.
+        guard let artist = await artist(for: t) else { return nil }
+        let rels = await AviAPI.releases(artist.id)
+            .filter { $0.kind != "live" && $0.id.hasPrefix("OLAK5uy_") }
+            .sorted { a, b in
+                let pa = a.title.contains("חלק"), pb = b.title.contains("חלק")
+                return pa != pb ? !pa : a.year > b.year
+            }
+            .prefix(16)
+        var start = rels.startIndex
+        while start < rels.endIndex {
+            let batch = Array(rels[start..<min(start + 4, rels.endIndex)])
+            start += batch.count
+            if let hit = await memberAlbum(batch, id: t.id) { return hit }
+        }
+        return nil
+    }
+    // Exact membership only: the album whose track list contains this video id.
+    private static func memberAlbum(_ cands: [AviAlbumRef], id: String) async -> AviAlbumRef? {
+        await withTaskGroup(of: AviAlbumRef?.self) { g in
             for c in cands {
                 g.addTask {
-                    guard let d = await AviAPI.album(c.id), d.tracks.contains(where: { $0.id == t.id }) else { return nil }
+                    guard let d = await AviAPI.album(c.id), d.tracks.contains(where: { $0.id == id }) else { return nil }
                     return c
                 }
             }
