@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.5",
+          "date": "2026-12-01T00:54:23Z",
+          "size": 1153063,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.5/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Reorder and delete songs in the queue (edit button in the queue screen)",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.4",
           "date": "2026-12-01T00:16:04Z",
           "size": 1145961,
