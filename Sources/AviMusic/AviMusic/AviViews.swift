@@ -290,8 +290,12 @@ struct PlaylistView: View {
                             Image(systemName: "chevron.left").foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
+                    Text(playlistSummary(p))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
                 }
                 ForEach(p.tracks) { t in TrackRow(t: t, list: p.tracks) }
+                    .onMove { m.moveInPlaylist(id, from: $0, to: $1) }
                     .onDelete { idx in idx.map { p.tracks[$0] }.forEach { m.remove($0, fromPlaylist: id) } }
                 if p.tracks.isEmpty { Text("הפלייליסט ריק. הוסף שירים מתפריט ⋯ בכל שיר.").foregroundStyle(.secondary) }
             }
@@ -301,6 +305,15 @@ struct PlaylistView: View {
         .sheet(isPresented: $showShare) { if let p { AviShareSheet(name: p.name, tracks: p.tracks) } }
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: m.current == nil ? 0 : 64) }
     }
+    private func playlistSummary(_ p: AviPlaylist) -> String {
+        let known = p.tracks.filter { $0.dur > 0 }
+        let total = known.reduce(0) { $0 + $1.dur }
+        guard total > 0 else { return "\(p.tracks.count) שירים" }
+        let h = total / 3600, mnt = (total % 3600) / 60
+        let time = h > 0 ? "\(h) שעות ו-\(mnt) דקות" : "\(max(mnt, 1)) דקות"
+        return "\(p.tracks.count) שירים · \(time)" + (known.count < p.tracks.count ? " (משך משוער)" : "")
+    }
+
 }
 
 // "חדש": genre tiles, each opens a 30-song list for that style.
@@ -427,6 +440,7 @@ struct FullPlayer: View {
     @State private var showQueue = false
     @State private var showLyrics = false
     @State private var scrub: Double? = nil
+    @State private var dest: AviDest? = nil
 
     private func fmt(_ s: Double) -> String {
         let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60)
@@ -473,6 +487,11 @@ struct FullPlayer: View {
                     Spacer()
                     Button { showLyrics = true } label: { Image(systemName: "quote.bubble").font(.title3) }
                     Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3) }
+                    AviRoutePicker().frame(width: 28, height: 28)
+                    Menu {
+                        Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
+                        Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 }
                 .padding(.horizontal, 28).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
@@ -481,6 +500,7 @@ struct FullPlayer: View {
         .environment(\.layoutDirection, .rightToLeft)
         .sheet(isPresented: $showQueue) { QueueView() }
         .sheet(isPresented: $showLyrics) { LyricsView() }
+        .sheet(item: $dest) { AviDestSheet(d: $0) }
     }
 }
 
@@ -513,7 +533,10 @@ struct QueueView: View {
                 .onDelete { m.removeFromQueue(at: $0) }
                 }
             }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { EditButton().tint(aviRed) } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("נקה") { m.clearQueue() }.tint(aviRed).disabled(m.queue.count <= 1) }
+                ToolbarItem(placement: .topBarTrailing) { EditButton().tint(aviRed) }
+            }
             .listStyle(.plain).navigationTitle("תור")
         }
         .environment(\.layoutDirection, .rightToLeft)
