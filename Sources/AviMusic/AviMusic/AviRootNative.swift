@@ -20,7 +20,7 @@ struct AviRootNative: View {
             Tab("פודקאסטים", systemImage: "mic.fill", value: 2) { PodcastsTab() }
             Tab("ספריה", systemImage: "music.note.list", value: 3) { AviLibraryView() }
             // G43: search is a NORMAL tab (not role: .search) so it stays inside the same bar and the field stays at the top (user 18:45).
-            Tab("חיפוש", systemImage: "magnifyingglass", value: 4, role: .search) { AviSearchB() }   // G55 experiment: separate search circle like Apple. The field must stay at the TOP (AviPages.swift:138 explicit drawer placement); if the device shows it at the bottom, remove ", role: .search".
+            Tab("חיפוש", systemImage: "magnifyingglass", value: 4) { AviSearchB() }   // G58: normal tab (no role: .search), search inside the row of 5 (user 23:34). The field stays at the TOP (AviPages.swift:138 explicit drawer placement).
         }
         .tint(aviRed)
         .tabBarMinimizeBehavior(.onScrollDown)
