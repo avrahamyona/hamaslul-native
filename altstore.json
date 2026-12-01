@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.29",
+          "date": "2026-12-01T11:49:44Z",
+          "size": 1464607,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.29/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Full player redesigned after Apple Music: art-tinted background, star favorite, remaining time, big transport, bottom row (sleep, lyrics, route, queue); queue chips as rounded squares",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.28",
           "date": "2026-12-01T10:25:36Z",
           "size": 1447607,
