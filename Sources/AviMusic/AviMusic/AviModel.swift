@@ -64,6 +64,10 @@ final class AviModel: ObservableObject {
     private var altAttempts = 0
     private var resumeAt: Double?     // G51: same song, same position after a mid-song break
     private var midRecoveries = 0
+    private var itemObs: [NSObjectProtocol] = []   // per-item stall/failure observers; removed on every load
+    private var preloadedItem: (id: String, item: AVPlayerItem)?   // GF1: next song's item, resolved in the last 25 s
+    private var nextLoader: YTLoader?              // keeps a pre-resolved YT stream's loader alive
+    private var preloadTask: Task<Void, Never>?
 
     var current: AviTrack? { queue.indices.contains(index) ? queue[index] : nil }
 
@@ -83,6 +87,14 @@ final class AviModel: ObservableObject {
                 self.position = t.seconds.isFinite ? t.seconds : 0
                 if self.isPlaying && !self.loading { AviStats.shared.tickSong(position: self.position, track: self.current) }
                 if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 { self.duration = d }
+                // GF1: the last 25 s of a song resolve the next queue track's source and item,
+                // so the change at the end starts at once instead of a fresh network wait.
+                // Preparation only - never changes what plays. Skipped in shuffle (the pick is random).
+                if self.isPlaying, !self.loading, !self.shuffleOn, self.duration > 40,
+                   self.position >= self.duration - 25, self.preloadedItem == nil, self.preloadTask == nil,
+                   self.queue.indices.contains(self.index + 1) {
+                    self.prebufferNext(self.queue[self.index + 1])
+                }
                 self.updateNowPlayingTime()
                 self.captureResume()   // app.js captureResume: throttled internally to one write per 5 s
             }
@@ -214,6 +226,30 @@ final class AviModel: ObservableObject {
         guard queue.indices.contains(index + 1) else { return }
         for t in queue[(index + 1)...].prefix(3) { AviPreload.prepare(t.id) }   // direct-speed.js prewarmUpcomingDirect warms up to 3 upcoming
     }
+    // GF1: resolve the next track's source and build its item ahead of time, so the end-of-song
+    // change does not wait on worker probing / extraction. Preparation only; load() still falls
+    // back to a fresh resolve whenever the pre-resolved item is missing or for another track.
+    private func prebufferNext(_ t: AviTrack) {
+        preloadTask = Task { [weak self] in
+            guard let self else { return }
+            var asset: AVURLAsset?
+            var w = AviPreload.cachedWorker(t.id)
+            if w == nil { w = await AviWorkers.pick(t.id) }
+            if let w { asset = AVURLAsset(url: w) }
+            if asset == nil, let f = await YTExtract.resolve(t.id) {
+                let l = YTLoader(f)
+                self.nextLoader = l
+                let a = AVURLAsset(url: URL(string: "avitube://stream.mp4")!)
+                a.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader.next"))
+                asset = a
+            }
+            guard !Task.isCancelled, let asset else { self.preloadTask = nil; return }
+            let item = AVPlayerItem(asset: asset)
+            item.preferredForwardBufferDuration = 45   // hold a real buffer once it starts, not only headers
+            self.preloadedItem = (t.id, item)
+            self.preloadTask = nil
+        }
+    }
 
     private func start() {
         guard let t = current else { return }
@@ -236,26 +272,38 @@ final class AviModel: ObservableObject {
     private var loader: YTLoader?
     // attempt 0: on-device extraction (the phone's own IP is not bot-blocked); 1: worker; 2: device again; 3: worker.
     func load(_ t: AviTrack) {   // internal (was private): AviResume.swift restores through it
-        if let o = endObs { NotificationCenter.default.removeObserver(o) }
+        if let o = endObs { NotificationCenter.default.removeObserver(o); endObs = nil }
+        for o in itemObs { NotificationCenter.default.removeObserver(o) }
+        itemObs = []
         let useDevice = retries % 2 == 1  // first try: the two workers (as the site); retry: the phone itself first
         Task { [weak self] in
             guard let self else { return }
             var asset: AVURLAsset
             self.loader = nil
+            // GF1: an item resolved during the previous song's last seconds starts at once.
+            // Retries and cold-start resume always resolve fresh (another source / a seek point).
+            var preItem: AVPlayerItem?
+            if !useDevice, self.resumeAt == nil, self.pauseAfterLoad == nil,
+               let pre = self.preloadedItem, pre.id == t.id {
+                preItem = pre.item
+                self.preloadedItem = nil
+                self.loader = self.nextLoader   // the stream's loader must outlive the handoff
+                self.nextLoader = nil
+            }
             var chosen: AVURLAsset?
-            if useDevice, let f = await YTExtract.resolve(t.id) {
+            if preItem == nil, useDevice, let f = await YTExtract.resolve(t.id) {
                 let l = YTLoader(f)
                 self.loader = l
                 let a = AVURLAsset(url: URL(string: "avitube://stream.mp4")!)
                 a.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
                 chosen = a
             }
-            if chosen == nil {
+            if preItem == nil, chosen == nil {
                 var w = AviPreload.cachedWorker(t.id)        // prepared source, like the site's loadTrack cache check
                 if w == nil { w = (retries == 0 && self.resumeAt == nil) ? AviWorkers.url(AviWorkers.hosts[1], t.id) : await AviWorkers.pick(t.id) }   // G52: first try plays at once from the audio worker, no pre-probe; any failure falls to the probed path
                 if let w { chosen = AVURLAsset(url: w) }
             }
-            if chosen == nil, !useDevice, let f = await YTExtract.resolve(t.id) {
+            if preItem == nil, chosen == nil, !useDevice, let f = await YTExtract.resolve(t.id) {
                 let l = YTLoader(f)
                 self.loader = l
                 let a = AVURLAsset(url: URL(string: "avitube://stream.mp4")!)
@@ -274,26 +322,36 @@ final class AviModel: ObservableObject {
                 }
             }
             guard self.current?.id == t.id else { return }
-            let item = AVPlayerItem(asset: asset)
+            let item = preItem ?? AVPlayerItem(asset: asset)
             self.player.replaceCurrentItem(with: item)
             self.endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard AviAudio.owner == .music, let self else { return }
-                    // G51: a source that ends early must not skip the song. Same song, same position, other source.
+                    // GF1: natural end or early end? The listing's duration (t.dur) can differ from the
+                    // actual stream by more than the old 8 s window, and the old rule then loop-reloaded
+                    // the finished song instead of advancing. A stream that reached its own end with
+                    // ~90%+ of the song played is a natural end. Anything earlier keeps the G51 rule:
+                    // same song, same position, other source.
                     let pos = self.player.currentTime().seconds
-                    if t.dur > 40, pos.isFinite, pos < Double(t.dur) - 8, self.midRecoveries < 5, self.current?.id == t.id {
+                    let meta = Double(t.dur)
+                    let itemDur = self.player.currentItem?.duration.seconds ?? .nan
+                    let natural = pos.isFinite && (
+                        (meta > 40 && pos >= meta - 8) ||
+                        (itemDur.isFinite && itemDur > 40 && pos >= itemDur - 8 && itemDur >= meta * 0.9) ||
+                        (meta > 40 && pos >= meta * 0.9))
+                    if !natural, t.dur > 40, pos.isFinite, self.midRecoveries < 5, self.current?.id == t.id {
                         self.recoverMidSong(t, at: pos); return
                     }
                     self.next(auto: true)
                 }
             }
-            NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            self.itemObs.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.current?.id == t.id else { return }
                     self.recoverMidSong(t, at: self.player.currentTime().seconds)
                 }
-            }
-            NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+            })
+            self.itemObs.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.current?.id == t.id else { return }
                     try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -301,7 +359,7 @@ final class AviModel: ObservableObject {
                           self.player.timeControlStatus != .playing else { return }
                     self.recoverMidSong(t, at: self.player.currentTime().seconds)
                 }
-            }
+            })
             self.statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
                 Task { @MainActor in
                     guard let self else { return }
@@ -327,7 +385,15 @@ final class AviModel: ObservableObject {
     }
     // G51: the source broke in the middle. Never another song: reload the SAME song from the same second.
     private func recoverMidSong(_ t: AviTrack, at pos: Double) {
-        guard midRecoveries < 5, pos.isFinite else { if pos.isFinite { failed(t) }; return }
+        // GF1: retries exhausted at 90%+ of the song - it ended for the listener, advance like a natural end.
+        guard midRecoveries < 5, pos.isFinite else {
+            if pos.isFinite {
+                let meta = Double(t.dur)
+                if meta > 40, pos >= meta * 0.9 { next(auto: true); return }
+                failed(t)
+            }
+            return
+        }
         midRecoveries += 1
         AviPreload.drop(t.id)
         resumeAt = pos
