@@ -10,6 +10,7 @@ struct FullPlayer: View {
     @EnvironmentObject var m: AviModel
     @Environment(\.colorScheme) private var scheme
     @StateObject private var tint = AviArtTint()
+    @StateObject private var route = AviRouteName()
     @State private var showQueue = false
     @State private var showLyrics = false
     @State private var scrub: Double? = nil
@@ -68,13 +69,15 @@ struct FullPlayer: View {
                     }
                     AviHoldSeek(direction: 1, image: "forward.fill")
                 }.foregroundStyle(fg).environment(\.layoutDirection, .leftToRight)
+                AviVolumeBar().padding(.horizontal, 28).foregroundStyle(sub)
                 HStack(spacing: 0) {
                     Menu {
                         ForEach([15, 30, 60], id: \.self) { mins in Button("\(mins) דקות") { m.setSleep(minutes: mins) } }
                         if m.sleepAt != nil { Button("בטל טיימר", role: .destructive) { m.setSleep(minutes: nil) } }
                     } label: { Image(systemName: m.sleepAt == nil ? "moon" : "moon.fill").font(.title3).frame(maxWidth: .infinity) }
                     Button { showLyrics = true } label: { Image(systemName: "quote.bubble").font(.title3).frame(maxWidth: .infinity) }
-                    AviRoutePicker().frame(width: 28, height: 28).frame(maxWidth: .infinity)
+                    VStack(spacing: 2) { AviRoutePicker().frame(width: 28, height: 28)
+                        if !route.name.isEmpty { Text(route.name).font(.system(size: 10)).lineLimit(1) } }.frame(maxWidth: .infinity)
                     Button { showQueue = true } label: { Image(systemName: "list.bullet").font(.title3).frame(maxWidth: .infinity) }
                 }.padding(.horizontal, 28).foregroundStyle(sub)
                 Spacer(minLength: 8)
