@@ -22,6 +22,8 @@ struct AviRoot: View {
             if m.current != nil { MiniPlayer { showFull = true }.padding(.bottom, 49) }
         }
         .sheet(isPresented: $showFull) { FullPlayer() }
+        .overlay(alignment: .bottom) { AviToast().padding(.bottom, 130).allowsHitTesting(false) }
+        .animation(.easeInOut(duration: 0.2), value: m.toast)
         .environment(\.layoutDirection, .rightToLeft)
         .preferredColorScheme(.light)
     }
@@ -48,6 +50,7 @@ struct TrackRow: View {
     let list: [AviTrack]
     @State private var newPL = false
     @State private var plName = ""
+    @State private var dest: AviDest?
     var body: some View {
         Button { m.play(t, in: list.count > 1 ? list : nil) } label: {
             HStack(spacing: 12) {
@@ -60,6 +63,9 @@ struct TrackRow: View {
                 Menu {
                     Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהאהובים" : "אהבתי", systemImage: m.isLiked(t) ? "heart.slash" : "heart") }
                     Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
+                    Button { m.station(from: t); m.flash("מתחילה תחנה מהשיר") } label: { Label("יצירת תחנה", systemImage: "dot.radiowaves.left.and.right") }
+                    Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
+                    Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
                     Button { m.addToEnd(t) } label: { Label("הוסף לסוף התור", systemImage: "text.badge.plus") }
                     ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(t.id)")!, subject: Text(t.title), message: Text("\(t.title) · \(t.artist)")) { Label("שתף", systemImage: "square.and.arrow.up") }
                     Menu {
@@ -73,6 +79,7 @@ struct TrackRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .sheet(item: $dest) { AviDestSheet(d: $0) }
         .alert("פלייליסט חדש", isPresented: $newPL) {
             TextField("שם", text: $plName)
             Button("צור והוסף") {
