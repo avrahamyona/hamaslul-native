@@ -24,7 +24,7 @@ struct AviRoot: View {
 
     var body: some View {
         Group {
-            if #available(iOS 26.0, *) {
+            if #available(iOS 26.1, *) {
                 AviRootNative(onExit: onExit, tab: $tab, showFull: $showFull)
                     .sheet(isPresented: $showFull) { FullPlayer() }
                     .overlay(alignment: .bottom) { AviToast().padding(.bottom, 130).allowsHitTesting(false) }
