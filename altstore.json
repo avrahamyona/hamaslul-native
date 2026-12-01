@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.23",
+          "date": "2026-12-01T07:47:09Z",
+          "size": 1340485,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.23/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Lyric search: find songs by words, snippets under results, tap-to-jump recording",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.22",
           "date": "2026-12-01T07:00:06Z",
           "size": 1309111,
