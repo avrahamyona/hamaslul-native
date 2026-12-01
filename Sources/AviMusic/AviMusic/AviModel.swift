@@ -165,6 +165,13 @@ final class AviModel: ObservableObject {
     }
     func jump(to i: Int) { guard queue.indices.contains(i) else { return }; index = i; start() }
 
+    // background-queue.js: while this song starts, warm the sources of the next two queue
+    // tracks. Preparation only - it never changes what plays. Requires AviPreload.swift.
+    private func prepareUpcoming() {
+        guard queue.indices.contains(index + 1) else { return }
+        for t in queue[(index + 1)...].prefix(2) { AviPreload.prepare(t.id) }
+    }
+
     private func start() {
         guard let t = current else { return }
         retries = 0
@@ -176,6 +183,7 @@ final class AviModel: ObservableObject {
         lib.history.insert(t, at: 0)
         if lib.history.count > 200 { lib.history.removeLast(lib.history.count - 200) }
         load(t)
+        prepareUpcoming()
         updateNowPlaying(t)
     }
     private var loader: YTLoader?
@@ -195,7 +203,11 @@ final class AviModel: ObservableObject {
                 a.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
                 chosen = a
             }
-            if chosen == nil, let w = await AviWorkers.pick(t.id) { chosen = AVURLAsset(url: w) }
+            if chosen == nil {
+                var w = AviPreload.cachedWorker(t.id)        // prepared source, like the site's loadTrack cache check
+                if w == nil { w = await AviWorkers.pick(t.id) }
+                if let w { chosen = AVURLAsset(url: w) }
+            }
             if chosen == nil, !useDevice, let f = await YTExtract.resolve(t.id) {
                 let l = YTLoader(f)
                 self.loader = l
@@ -223,6 +235,7 @@ final class AviModel: ObservableObject {
     }
     // A song that won't play is never swapped for another song: retry the same one, then say so.
     private func failed(_ t: AviTrack) {
+        AviPreload.drop(t.id)
         guard current?.id == t.id else { return }
         if retries < 3 {
             retries += 1
