@@ -162,20 +162,36 @@ final class AviModel: ObservableObject {
     }
 
     // MARK: Playback
-    // Tapping a song plays it, then queues different similar songs (like Apple Music autoplay, per the site spec).
+    // Tapping a song plays it; G64 (user 00:04) keeps ~10 similar songs ahead via ensureUpcoming.
     func play(_ t: AviTrack, in list: [AviTrack]? = nil) {
         if let list, list.count > 1, let i = list.firstIndex(of: t) {
             queue = list; index = i
         } else {
             queue = [t]; index = 0
-            Task { [weak self] in
-                let rel = await AviAPI.related(to: t)
-                guard let self, self.current?.id == t.id else { return }
-                // Artist rotation + title dedupe (AviAutoplay.swift); 25 keeps the current native count, site refills instead.
-                self.queue.append(contentsOf: AviAPI.balancedAutoplay(AviTaste.rank(rel, liked: self.lib.liked), seed: t, existing: self.queue, limit: 25))
-            }
         }
         start()
+    }
+
+    // G64 (user 00:04): the queue always shows ~10 songs ahead. When the last queued song starts
+    // (one song of slack for the fetch), 10 more are appended in the style of the song that is
+    // PLAYING - not necessarily the same artist (AviAutoplay rotates artists, dedupes titles).
+    // In an album the seed is the album song that is playing, so the refill matches the album's style.
+    // Hearts/stars feed the ranking through AviTaste.rank (unchanged, G48).
+    private var refillInFlight = false
+    private func ensureUpcoming() {
+        let ahead = queue.count - 1 - index
+        guard ahead <= 1, !refillInFlight, let seed = current else { return }
+        refillInFlight = true
+        Task { [weak self] in
+            let rel = await AviAPI.related(to: seed)
+            guard let self else { return }
+            self.refillInFlight = false
+            // the user may have started a different context while we fetched
+            guard self.queue.contains(where: { $0.id == seed.id }) else { return }
+            let batch = AviAPI.balancedAutoplay(AviTaste.rank(rel, liked: self.lib.liked), seed: seed, existing: self.queue, limit: 10)
+            self.queue.append(contentsOf: batch)
+            // an empty batch (network down) is not retried here; the next start() calls this again
+        }
     }
     func playNext(_ t: AviTrack) {
         if queue.isEmpty { play(t) } else { queue.insert(t, at: min(index + 1, queue.count)); flash("נוסף לתחילת התור") }
@@ -267,6 +283,7 @@ final class AviModel: ObservableObject {
         if lib.history.count > 200 { lib.history.removeLast(lib.history.count - 200) }
         load(t)
         prepareUpcoming()
+        ensureUpcoming()   // G64: top the queue back up to 10 ahead
         updateNowPlaying(t)
     }
     private var loader: YTLoader?
@@ -408,7 +425,7 @@ final class AviModel: ObservableObject {
         if position > 2, resumeAt == nil { resumeAt = position }   // G51: a break mid-song resumes there, not from 0
         if retries < 3 {
             retries += 1
-            message = "טוען שיר, זה יכול לקחת כמה שניות"
+            message = nil   // G65 (user 00:04): retries run silently - no failure/loading text
             Task { try? await Task.sleep(nanoseconds: 1_500_000_000); if self.current?.id == t.id { self.load(t) } }
         } else {
             // source-health.js: never another song - only another recording of THIS song, at most 6.
@@ -416,13 +433,13 @@ final class AviModel: ObservableObject {
                 altList = Array(list.dropFirst())
                 altAttempts += 1
                 retries = 0
-                message = "מחפש הקלטה אחרת"
+                message = nil   // G65: silent
                 queue[index] = AviTrack(id: list[0].id, title: t.title, artist: t.artist, dur: t.dur)   // display identity preserved
                 load(queue[index])
                 return
             }
             if altAttempts < 6, altList == nil {
-                message = "מחפש הקלטה אחרת"
+                message = nil   // G65: silent
                 altList = []   // search in flight; re-entries do not re-search
                 Task {
                     let alts = await AviAltRec.otherSongRecordings(t).filter { $0.id != t.id }
@@ -433,7 +450,7 @@ final class AviModel: ObservableObject {
                 return
             }
             loading = false; isPlaying = false
-            message = "השיר לא זמין כרגע במקורות הישירים. לא עברנו לשיר אחר."
+            message = nil   // G65 (user 00:04): no failure text. The song just stops; the mini shows the artist again.
         }
     }
     func toggle() {
