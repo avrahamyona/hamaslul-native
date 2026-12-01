@@ -106,6 +106,23 @@ extension View {
     func aviZoomDestination(id: String) -> some View { modifier(AviZoomDestMod(id: id)) }
 }
 
+// ---- G62 (user 00:08): living card backgrounds, OBSERVED in Apple's home/search (dd1aa16e still-runs):
+// photo cards pan/zoom slowly (Ken Burns, ~20 s there-and-back); mix cards' gradient blobs drift (see AviBigCard).
+// Transform-only (scale/offset), so it is cheap; fully off under Reduce Motion.
+struct AviDrift: ViewModifier {
+    var active: Bool
+    @State private var drift = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(drift && active && !reduce ? 1.08 : 1.0)
+            .offset(x: drift && active && !reduce ? 6 : -6, y: drift && active && !reduce ? 3 : -3)
+            .animation(.easeInOut(duration: 20).repeatForever(autoreverses: true), value: drift)
+            .onAppear { drift = true }
+    }
+}
+extension View { func aviDrift(active: Bool = true) -> some View { modifier(AviDrift(active: active)) } }
+
 // ---- G61: mini-player -> full player on the iOS 26 fullScreenCover path. A cover has no zoom-transition API,
 // so the mini art's global frame is reported here and the player itself grows out of it (approximation, ESTIMATE).
 struct AviMiniArtKey: PreferenceKey { static var defaultValue: CGRect = .zero; static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() } }
