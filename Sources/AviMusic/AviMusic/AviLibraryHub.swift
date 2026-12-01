@@ -21,6 +21,7 @@ struct AviLibraryView: View {
                         Label { Text(r.1).font(.title3) } icon: { Image(systemName: r.2).foregroundStyle(aviRed) }.padding(.vertical, 6)
                     }
                 }
+                AviRecentGrid().listRowSeparator(.hidden).listRowInsets(EdgeInsets())
             }
             .listStyle(.plain)
             .navigationTitle("ספריה")
@@ -100,6 +101,7 @@ struct AviLibSongs: View {
         VStack {
             Picker("", selection: $seg) { Text("אהובים").tag(0); Text("היסטוריה").tag(1) }
                 .pickerStyle(.segmented).padding(.horizontal, 16)
+            AviSongsPills(items: items)
             ScrollViewReader { proxy in
                 ZStack(alignment: .leading) {
                     List {
