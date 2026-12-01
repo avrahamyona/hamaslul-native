@@ -11,7 +11,7 @@ struct AviHomeHeroCard: View {
         Button { if let f = tracks.first { m.play(f) } } label: {
             ZStack(alignment: .bottomLeading) {
                 if let t = tracks.first {
-                    Art(t: t, size: 340).frame(maxWidth: .infinity).frame(height: 340).clipped().blur(radius: 0)
+                    Art(t: t, size: 340, drift: true).frame(maxWidth: .infinity).frame(height: 340).clipped().blur(radius: 0)
                 }
                 LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 2) {
@@ -56,7 +56,7 @@ struct AviHomeApple: View {
                                 ForEach(m.lib.history.prefix(20)) { t in
                                     Button { m.play(t) } label: {
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Art(t: t, size: 140).frame(width: 140, height: 140).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            Art(t: t, size: 140, drift: true).frame(width: 140, height: 140).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                             Text(t.title).font(.system(size: 14)).lineLimit(1).frame(width: 140, alignment: .leading)
                                             Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading)
                                         }
