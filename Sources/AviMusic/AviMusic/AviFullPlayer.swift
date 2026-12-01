@@ -51,8 +51,16 @@ struct FullPlayer: View {
     @State private var artistPop = UserDefaults.standard.string(forKey: "aviShot") == "playerpop"   // CI screenshot only
     @State private var albumSub: String? = nil
     @Environment(\.dismiss) private var dismissPlayer
+    @ObservedObject private var zoomBridge = AviZoomBridge.shared   // G61: mini art's global frame for the open/close zoom
+    @State private var appeared = false                             // G61: the player grows out of the mini player
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
+    // G61: close reverses the open zoom (shrink back toward the mini player), then dismisses.
+    private func closePlayer() {
+        if reduceMotion { dismissPlayer(); return }
+        withAnimation(.easeIn(duration: 0.24)) { appeared = false }
+        Task { try? await Task.sleep(nanoseconds: 240_000_000); dismissPlayer() }
+    }
     // G60: the player is always dark with white text (user 23:54); the cover blur gets a dark overlay so white stays readable on light covers.
     private var dark: Bool { true }
     private var fg: Color { .white }
@@ -69,11 +77,14 @@ struct FullPlayer: View {
         GeometryReader { geo in
             let s = min(1.1, max(0.82, geo.size.height / 844))     // vertical scale vs the 844pt reference
             let side = geo.size.width * 0.876
+            let pf = geo.frame(in: .global)
+            let ma = zoomBridge.miniArt
+            let zoomAnchor: UnitPoint = ma == .zero ? .center : UnitPoint(x: (ma.midX - pf.minX) / max(pf.width, 1), y: (ma.midY - pf.minY) / max(pf.height, 1))   // G61
             VStack(spacing: 0) {
                 Capsule().fill(sub.opacity(0.6)).frame(width: 36, height: 5).padding(.top, 8)
                     .frame(maxWidth: .infinity).padding(.bottom, 18).contentShape(Rectangle())   // G59: a full-screen cover has no swipe-to-dismiss, so the handle area dismisses (tap or drag down)
-                    .onTapGesture { dismissPlayer() }
-                    .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 80 { dismissPlayer() } })
+                    .onTapGesture { closePlayer() }   // G61: animated close
+                    .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 80 { closePlayer() } })
                 if let t = m.current {
                     Spacer().frame(height: 30 * s)
                     ZStack {
@@ -86,16 +97,18 @@ struct FullPlayer: View {
                     }
                     .frame(width: side, height: side).clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-                    .scaleEffect(m.isPlaying && !reduceMotion ? 1 : 0.87).animation(.spring(response: 0.4), value: m.isPlaying)
-                    .id(t.id).transition(.opacity)
+                    // G61 (OBSERVED s_p1 6-9,11-12): paused shrinks to ~0.75; playing grows back with a slight overshoot; the shadow shrinks with it.
+                    .shadow(color: .black.opacity(m.isPlaying ? 0.35 : 0.18), radius: m.isPlaying ? 18 : 8, y: m.isPlaying ? 10 : 4)
+                    .scaleEffect(m.isPlaying && !reduceMotion ? 1 : 0.75)
+                    .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.6), value: m.isPlaying)
+                    .id(t.id).transition(.opacity)   // G61: crossfade on song change (animation on the container below)
 
                     Spacer().frame(height: 38 * s)
                     HStack(alignment: .center, spacing: 18) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.system(size: 20, weight: .bold)).foregroundStyle(fg).lineLimit(1).id("ttl-\(t.id)").transition(.opacity)
                             Button { withAnimation(.easeOut(duration: 0.15)) { artistPop.toggle() } } label: {
-                                Text(t.artist).font(.system(size: 17)).foregroundStyle(sub).lineLimit(1)
+                                Text(t.artist).font(.system(size: 17)).foregroundStyle(sub).lineLimit(1).id("art-\(t.id)").transition(.opacity)   // G61: crossfade on song change
                             }.buttonStyle(.plain)
                         }
                         Spacer(minLength: 8)
@@ -185,11 +198,15 @@ struct FullPlayer: View {
                     Spacer(minLength: 8)
                 }
             }.frame(maxWidth: .infinity)
+            // G61: song change crossfades cover/title/artist (their .id changes); open/close zooms from/toward the mini art.
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: m.current?.id)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.12, anchor: zoomAnchor)
+            .opacity(appeared ? 1 : 0)
             .contentShape(Rectangle())
             // G59b: swipe down anywhere in the upper ~60% (handle, cover, title row) closes the player. It must START above the time bar, so the scrubber,
             // transport buttons, volume bar and bottom icons never trigger it. Mostly-vertical (dy > 1.6 x |dx|) and 100pt+, so horizontal scrubbing and taps are unaffected.
             .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
-                if v.startLocation.y < geo.size.height * 0.60, v.translation.height > 100, v.translation.height > abs(v.translation.width) * 1.6 { dismissPlayer() }
+                if v.startLocation.y < geo.size.height * 0.60, v.translation.height > 100, v.translation.height > abs(v.translation.width) * 1.6 { closePlayer() }   // G61: animated close
             })
         }
         .contentShape(Rectangle()).onTapGesture { if artistPop { artistPop = false } }
@@ -199,13 +216,16 @@ struct FullPlayer: View {
                 Color.clear.overlay {
                     AsyncImage(url: m.current?.thumb) { ph in
                         switch ph { case .success(let i): i.resizable().aspectRatio(contentMode: .fill).scaleEffect(1.7).blur(radius: 60).saturation(1.25); default: Color.clear }
-                    }
+                    }.id(m.current?.thumb).transition(.opacity)   // G61: blurred background crossfades with the song
                 }.clipped()
                 Color.black.opacity(0.40)
                 LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .center, endPoint: .bottom)
-            }.ignoresSafeArea()
+            }.ignoresSafeArea().animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: m.current?.id)   // G61
         }
-        .onAppear { if let t = m.current { tint.load(t) } }
+        .onAppear {
+            if let t = m.current { tint.load(t) }
+            if reduceMotion { appeared = true } else { withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { appeared = true } }   // G61: open zoom
+        }
         .onChange(of: m.current?.id) { _ in if let t = m.current { withAnimation(.easeInOut(duration: 0.3)) { tint.load(t) } } }
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.colorScheme, .dark)   // G60: always dark, white text
