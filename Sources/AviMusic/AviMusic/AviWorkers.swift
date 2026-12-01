@@ -7,6 +7,13 @@ enum AviWorkers {
         "https://avi-music-account-staging.avi-music.workers.dev",
         "https://avi-music-audio.avi-music.workers.dev",
     ]
+    // G68 (user 00:29-00:30: every song suddenly slow): YouTube currently walls/throttles datacenter IPs
+    // (the workers run on Cloudflare), so a worker can answer yet trickle. When worker attempts start failing
+    // the model marks the window; while it lasts, loads skip the worker rungs and go straight to on-device
+    // extraction (the phone's home IP is not bot-walled). Self-heals after 5 minutes.
+    static private(set) var badUntil: Date?
+    static var isHealthy: Bool { badUntil.map { Date() > $0 } ?? true }
+    static func markBad(minutes: Double = 5) { badUntil = Date().addingTimeInterval(minutes * 60) }
     static func url(_ host: String, _ id: String) -> URL? {
         URL(string: host + "/audio/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id))
     }
@@ -23,6 +30,7 @@ enum AviWorkers {
                 }
             }
             for await r in g { if let r { g.cancelAll(); return r } }
+            markBad()   // G68: both hosts failed their probe - stop paying 12 s timeouts on every song for a while
             return nil
         }
     }
