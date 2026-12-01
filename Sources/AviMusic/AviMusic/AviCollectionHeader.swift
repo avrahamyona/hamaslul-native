@@ -13,7 +13,7 @@ struct AviPill: View {
                 .foregroundStyle(primary ? (scheme == .dark ? Color.black : Color.white) : aviRed)
                 .background(primary ? (scheme == .dark ? Color.white : aviRed) : Color(.secondarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.aviPress)
     }
 }
 
