@@ -30,7 +30,7 @@ struct AviSearchHome: View {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).frame(width: 28)
                             Text(s).foregroundStyle(.primary); Spacer()
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.aviPress)
                 }
             }
             Text("עיון לפי קטגוריה").font(.system(size: 20, weight: .bold)).padding(.top, 6)
@@ -40,9 +40,9 @@ struct AviSearchHome: View {
                         Text(t.0).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 100, alignment: .bottomLeading).padding(12)
                             .background(t.2).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.aviPress)
                 }
-            }
+            }.aviFadeIn()
         }.padding(.horizontal, 20)
     }
     // Call from AviSearchB when a search is submitted.
