@@ -37,6 +37,7 @@ struct FullPlayer: View {
     @State private var showLyrics = false
     @State private var scrub: Double? = nil
     @State private var dest: AviDest? = nil
+    @State private var artistPop = false
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
     private var dark: Bool { scheme == .dark }
@@ -75,31 +76,35 @@ struct FullPlayer: View {
                     HStack(alignment: .center, spacing: 18) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.system(size: 20, weight: .bold)).foregroundStyle(fg).lineLimit(1).id("ttl-\(t.id)").transition(.opacity)
-                            Menu {
-                            Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
-                            Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
-                            } label: { Text(t.artist).font(.system(size: 17)).foregroundStyle(sub).lineLimit(1) }
+                            Button { withAnimation(.easeOut(duration: 0.15)) { artistPop.toggle() } } label: {
+                                Text(t.artist).font(.system(size: 17)).foregroundStyle(sub).lineLimit(1)
+                            }.buttonStyle(.plain)
                         }
                         Spacer(minLength: 8)
                         Button { m.toggleLike(t) } label: {
                             AviStarIcon(on: m.isLiked(t)).font(.system(size: 19, weight: .medium)).foregroundStyle(fg)
                         }
-                        Menu {
-                            Button { m.toggleLike(t) } label: { Label(m.isLiked(t) ? "הסר מהספריה" : "הוסף לספריה", systemImage: m.isLiked(t) ? "minus.circle" : "plus") }
-                            Menu {
-                                ForEach(m.lib.playlists) { p in Button(p.name) { m.add(t, toPlaylist: p.id) } }
-                            } label: { Label("הוסף לפלייליסט", systemImage: "music.note.list") }
-                            Button { m.playNext(t) } label: { Label("נגן הבא", systemImage: "text.insert") }
-                            Button { m.addToEnd(t) } label: { Label("הוסף לסוף התור", systemImage: "text.badge.plus") }
-                            Button { m.station(from: t); m.flash("מתחילה תחנה מהשיר") } label: { Label("יצירת תחנה", systemImage: "dot.radiowaves.left.and.right") }
-                            Button { showLyrics = true } label: { Label("מילים", systemImage: "quote.bubble") }
-                            ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(t.id)")!, subject: Text(t.title), message: Text("\(t.title) · \(t.artist)")) { Label("שיתוף שיר", systemImage: "square.and.arrow.up") }
-                            Menu {
-                                ForEach([15, 30, 60], id: \.self) { mins in Button("\(mins) דקות") { m.setSleep(minutes: mins) } }
-                                if m.sleepAt != nil { Button("בטל טיימר", role: .destructive) { m.setSleep(minutes: nil) } }
-                            } label: { Label("טיימר שינה", systemImage: m.sleepAt == nil ? "moon" : "moon.fill") }
-                        } label: { Image(systemName: "ellipsis").font(.system(size: 19, weight: .bold)).foregroundStyle(fg) }
+                        AviSongMenu(t: t, showExtras: true, onLyrics: { showLyrics = true }) {
+                            Image(systemName: "ellipsis").font(.system(size: 19, weight: .bold)).foregroundStyle(fg)
+                        }
                     }.padding(.horizontal, geo.size.width * 0.062)
+                    .overlay(alignment: .topLeading) {     // opens UPWARD above the title row, never over the transport controls (user 19:43)
+                        if artistPop, let t = m.current {
+                            VStack(spacing: 0) {
+                                Button { artistPop = false; Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: {
+                                    Label("מעבר לאלבום", systemImage: "square.stack").frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                                }
+                                Divider()
+                                Button { artistPop = false; Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: {
+                                    Label("מעבר לאומן", systemImage: "music.mic").frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                                }
+                            }
+                            .foregroundStyle(fg).frame(width: 220)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .offset(x: geo.size.width * 0.062, y: -104)
+                            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)))
+                        }
+                    }
                     if let msg = m.message { Text(msg).font(.callout).foregroundStyle(aviRed).padding(.horizontal, 28).padding(.top, 4) }
 
                     Spacer().frame(height: 30 * s)
@@ -139,6 +144,7 @@ struct FullPlayer: View {
                 }
             }.frame(maxWidth: .infinity)
         }
+        .contentShape(Rectangle()).onTapGesture { if artistPop { artistPop = false } }
         .background(wash.ignoresSafeArea().animation(.easeInOut(duration: 0.6), value: tint.color.description))
         .onAppear { if let t = m.current { tint.load(t) } }
         .onChange(of: m.current?.id) { _ in if let t = m.current { withAnimation(.easeInOut(duration: 0.3)) { tint.load(t) } } }
