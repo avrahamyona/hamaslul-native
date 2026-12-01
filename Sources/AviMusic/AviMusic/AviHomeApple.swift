@@ -20,7 +20,7 @@ struct AviHomeHeroCard: View {
                 }.padding(16)
             }
             .frame(height: 340).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }.buttonStyle(.plain).padding(.horizontal, 20)
+        }.buttonStyle(.aviPress).padding(.horizontal, 20).aviFadeIn()
     }
 }
 
@@ -37,6 +37,7 @@ struct AviShelfHeader: View {
 
 struct AviHomeApple: View {
     @EnvironmentObject var m: AviModel
+    @EnvironmentObject private var chrome: AviChromeState
     var onExit: () -> Void
     private let moods: [(String, String)] = [
         ("מוזיקה ים תיכונית", "מוזיקה פופ ים תיכונית"), ("מוזיקה ערבית", "מוזיקה ערבית אמיתית"),
@@ -50,11 +51,12 @@ struct AviHomeApple: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    AviScrollProbe()
                     Text("עמוד הבית").font(.system(size: 34, weight: .bold)).padding(.horizontal, 20)
                     Divider().padding(.horizontal, 20)
                     if !m.lib.history.isEmpty {
                         AviHomeHeroCard(tracks: Array(m.lib.history.prefix(6)))
-                        AviShelfHeader(title: "הושמעו לאחרונה")
+                        AviShelfHeader(title: "הושמעו לאחרונה").aviFadeIn()
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 14) {
                                 ForEach(m.lib.history.prefix(15)) { t in
@@ -64,13 +66,13 @@ struct AviHomeApple: View {
                                             Text(t.title).font(.system(size: 14)).lineLimit(1).frame(width: 170, alignment: .leading)
                                             Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 170, alignment: .leading)
                                         }
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(.aviPress)
                                 }
-                            }.padding(.horizontal, 20)
-                        }
+                            }.padding(.horizontal, 20).scrollTargetLayout()
+                        }.scrollTargetBehavior(.viewAligned).aviFadeIn()
                     }
-                    AviVibesSection()
-                    AviShelfHeader(title: "תחנות לפי סגנון")
+                    AviVibesSection().aviFadeIn()
+                    AviShelfHeader(title: "תחנות לפי סגנון").aviFadeIn()
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
                         ForEach(Array(moods.enumerated()), id: \.offset) { i, mood in
                             Button { run(mood) } label: {
@@ -78,9 +80,9 @@ struct AviHomeApple: View {
                                     .frame(maxWidth: .infinity, minHeight: 110, alignment: .bottomLeading).padding(12)
                                     .background(LinearGradient(colors: [tints[i % tints.count], tints[i % tints.count].opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.aviPress)
                         }
-                    }.padding(.horizontal, 20)
+                    }.padding(.horizontal, 20).aviFadeIn()
                     if busy { ProgressView().frame(maxWidth: .infinity) }
                     if !picked.isEmpty {
                         AviShelfHeader(title: pickedTitle)
@@ -89,6 +91,7 @@ struct AviHomeApple: View {
                 }
                 .padding(.bottom, 190)
             }
+            .aviTracksScroll(chrome)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button(action: onExit) { Label("חיים שלי", systemImage: "square.grid.2x2") }.tint(aviRed) } }
             .navigationBarTitleDisplayMode(.inline)
             .aviDestinations()
