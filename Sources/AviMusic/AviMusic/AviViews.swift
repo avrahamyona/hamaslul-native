@@ -179,6 +179,17 @@ struct AviLibraryView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(.horizontal, 16)
                 }
+                NavigationLink { AviJoinSheet() } label: {
+                    HStack {
+                        Text("הצטרפות לפלייליסט עם קוד").font(.headline).foregroundStyle(aviRed)
+                        Spacer()
+                        Image(systemName: "chevron.left").foregroundStyle(.secondary)
+                    }
+                    .padding(14)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+                }
                 Picker("", selection: $seg) { Text("פלייליסטים").tag(0); Text("אהובים").tag(1); Text("היסטוריה").tag(2) }
                     .pickerStyle(.segmented).padding(.horizontal, 16)
                     .toolbar { ToolbarItem(placement: .navigationBarLeading) { NavigationLink { StatsView() } label: { Image(systemName: "chart.bar.fill") } } }
@@ -217,6 +228,7 @@ struct AviLibraryView: View {
 struct PlaylistView: View {
     @EnvironmentObject var m: AviModel
     let id: Int
+    @State private var showShare = false
     var body: some View {
         let p = m.lib.playlists.first { $0.id == id }
         List {
@@ -226,6 +238,13 @@ struct PlaylistView: View {
                         Button { m.play(f, in: p.tracks) } label: { Label("נגן", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(.white).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 10)) }
                         Button { let s = p.tracks.shuffled(); m.play(s[0], in: s) } label: { Label("ערבב", systemImage: "shuffle").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(aviRed).background(aviRed.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10)) }
                     }.buttonStyle(.plain).listRowSeparator(.hidden)
+                    Button { showShare = true } label: {
+                        HStack {
+                            Text("שיתוף הפלייליסט עם קוד").font(.subheadline.weight(.semibold)).foregroundStyle(aviRed)
+                            Spacer()
+                            Image(systemName: "chevron.left").foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(.plain)
                 }
                 ForEach(p.tracks) { t in TrackRow(t: t, list: p.tracks) }
                     .onDelete { idx in idx.map { p.tracks[$0] }.forEach { m.remove($0, fromPlaylist: id) } }
@@ -234,6 +253,7 @@ struct PlaylistView: View {
         }
         .listStyle(.plain)
         .navigationTitle(p?.name ?? "")
+        .sheet(isPresented: $showShare) { if let p { AviShareSheet(name: p.name, tracks: p.tracks) } }
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: m.current == nil ? 0 : 64) }
     }
 }
