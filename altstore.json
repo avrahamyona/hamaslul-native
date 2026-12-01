@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.12",
+          "date": "2026-12-01T03:46:44Z",
+          "size": 1198421,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.12/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Hold the previous/next buttons in the player to scrub through the song",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.11",
           "date": "2026-12-01T03:24:21Z",
           "size": 1190823,
