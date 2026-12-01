@@ -39,13 +39,8 @@ struct AviHomeApple: View {
     @EnvironmentObject var m: AviModel
     @EnvironmentObject private var chrome: AviChromeState
     var onExit: () -> Void
-    private let moods: [(String, String)] = [
-        ("מוזיקה ים תיכונית", "מוזיקה פופ ים תיכונית"), ("מוזיקה ערבית", "מוזיקה ערבית אמיתית"),
-        ("מוזיקה יהודית", "מוזיקה יהודית"), ("שירי שבת", "שירי שבת"), ("שירים לפי מצב רוח", "שירים רגועים")]
     @State private var picked: [AviTrack] = []
-    @State private var pickedTitle = ""
-    @State private var busy = false
-    private let tints: [Color] = [Color(hex: 0xD9482E), Color(hex: 0x2E7BD9), Color(hex: 0x7A3AD9), Color(hex: 0x2EA86B), Color(hex: 0xC9892E)]
+    @State private var pickedTitle = "" 
 
     var body: some View {
         NavigationStack {
@@ -54,8 +49,8 @@ struct AviHomeApple: View {
                     AviScrollProbe()
                     Text("עמוד הבית").font(.system(size: 34, weight: .bold)).padding(.horizontal, 20)
                     Divider().padding(.horizontal, 20)
+                    AviHomeMixes { tracks, title in picked = tracks; pickedTitle = title }
                     if !m.lib.history.isEmpty {
-                        AviHomeHeroCard(tracks: Array(m.lib.history.prefix(6)))
                         AviShelfHeader(title: "הושמעו לאחרונה").aviFadeIn()
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 14) {
@@ -71,19 +66,6 @@ struct AviHomeApple: View {
                             }.padding(.horizontal, 20).scrollTargetLayout()
                         }.scrollTargetBehavior(.viewAligned).aviFadeIn()
                     }
-                    AviVibesSection().aviFadeIn()
-                    AviShelfHeader(title: "תחנות לפי סגנון").aviFadeIn()
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
-                        ForEach(Array(moods.enumerated()), id: \.offset) { i, mood in
-                            Button { run(mood) } label: {
-                                Text(mood.0).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, minHeight: 110, alignment: .bottomLeading).padding(12)
-                                    .background(LinearGradient(colors: [tints[i % tints.count], tints[i % tints.count].opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }.buttonStyle(.aviPress)
-                        }
-                    }.padding(.horizontal, 20).aviFadeIn()
-                    if busy { ProgressView().frame(maxWidth: .infinity) }
                     if !picked.isEmpty {
                         AviShelfHeader(title: pickedTitle)
                         ForEach(picked) { t in TrackRow(t: t, list: picked).padding(.horizontal, 20) }
@@ -95,14 +77,6 @@ struct AviHomeApple: View {
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button(action: onExit) { Label("חיים שלי", systemImage: "square.grid.2x2") }.tint(aviRed) } }
             .navigationBarTitleDisplayMode(.inline)
             .aviDestinations()
-        }
-    }
-    private func run(_ mood: (String, String)) {
-        busy = true; pickedTitle = mood.0
-        Task {
-            let r = await AviAPI.search(mood.1)
-            picked = Array(r.filter { $0.dur > 60 && $0.dur < 600 }.prefix(30))
-            busy = false
         }
     }
 }
