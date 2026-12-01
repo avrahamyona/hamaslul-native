@@ -4,12 +4,12 @@ import SwiftUI
 // icon row (library star, share), add to playlist, create station, go to album, go to artist, play next, add to end of queue,
 // then ours: lyrics (player only), sleep timer (player only). No credits / "less suggestions": no data source. Uncompiled.
 
-struct AviSongMenu<Label: View>: View {
+struct AviSongMenu<MenuLabel: View>: View {
     @EnvironmentObject var m: AviModel
     let t: AviTrack
     var showExtras = false                 // lyrics + sleep timer (player menu)
     var onLyrics: (() -> Void)? = nil
-    @ViewBuilder var label: () -> Label
+    @ViewBuilder var label: () -> MenuLabel
     @State private var dest: AviDest?
     @State private var addSheet = false
 
