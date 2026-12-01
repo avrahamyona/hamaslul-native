@@ -15,10 +15,37 @@ final class AviRecentSearches: ObservableObject {
 struct AviSearchHome: View {
     @StateObject private var recents = AviRecentSearches()
     var onPick: (String) -> Void
-    private let tiles: [(String, String, Color)] = [
-        ("ים תיכוני", "מוזיקה פופ ים תיכונית", Color(hex: 0xD9482E)), ("ערבית", "מוזיקה ערבית אמיתית", Color(hex: 0x2E7BD9)),
-        ("יהודית", "מוזיקה יהודית", Color(hex: 0x7A3AD9)), ("שירי שבת", "שירי שבת", Color(hex: 0x2EA86B)),
-        ("רגוע", "שירים רגועים", Color(hex: 0xC9892E)), ("להיטים", "להיטים", Color(hex: 0xC93A7A))]
+    // Each tile has its OWN artist (distinct names) or a texture; no photo repeats (user 17:34): see uniqueURL below.
+    private struct Tile: Identifiable { var id: String { title }; var title: String; var query: String; var color: Color; var artist: String? }
+    private let tiles: [Tile] = [
+        Tile(title: "ים תיכוני", query: "מוזיקה פופ ים תיכונית", color: Color(hex: 0xD9482E), artist: "אייל גולן"),
+        Tile(title: "ערבית", query: "מוזיקה ערבית אמיתית", color: Color(hex: 0x2E7BD9), artist: "אום כלתום"),
+        Tile(title: "יהודית", query: "מוזיקה יהודית", color: Color(hex: 0x7A3AD9), artist: "מרדכי בן דוד"),
+        Tile(title: "שירי שבת", query: "שירי שבת", color: Color(hex: 0x2EA86B), artist: nil),
+        Tile(title: "רגוע", query: "שירים רגועים", color: Color(hex: 0xC9892E), artist: "עידן רייכל"),
+        Tile(title: "להיטים", query: "להיטים", color: Color(hex: 0xC93A7A), artist: "עומר אדם")]
+    @ObservedObject private var photos = AviArtistPhotos.shared
+    // First tile to claim a URL keeps it; a later tile with the same URL falls back to its texture.
+    private func photo(for t: Tile) -> URL? {
+        guard let n = t.artist, let u = photos.url(n) else { return nil }
+        for o in tiles { if o.id == t.id { return u }; if let on = o.artist, photos.url(on) == u { return nil } }
+        return u
+    }
+    @ViewBuilder private func tileBody(_ t: Tile) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            t.color
+            Circle().fill(.white.opacity(0.14)).frame(width: 120).offset(x: 50, y: -30)   // texture for tiles without a photo
+            if let u = photo(for: t) {
+                AsyncImage(url: u) { ph in
+                    if case .success(let i) = ph { i.resizable().aspectRatio(contentMode: .fill).grayscale(1).colorMultiply(t.color).blendMode(.normal) } else { Color.clear }
+                }.frame(width: 96, height: 112).clipped().offset(x: 62, y: 8)     // duotone photo bleeding off the right edge
+            }
+            Text(t.title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).padding(12)
+        }
+        .frame(maxWidth: .infinity, minHeight: 100, maxHeight: 100)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onAppear { if let n = t.artist { photos.load(n) } }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if !recents.items.isEmpty {
@@ -35,12 +62,8 @@ struct AviSearchHome: View {
             }
             Text("עיון לפי קטגוריה").font(.system(size: 20, weight: .bold)).padding(.top, 6)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
-                ForEach(tiles, id: \.0) { t in
-                    Button { onPick(t.1) } label: {
-                        Text(t.0).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 100, alignment: .bottomLeading).padding(12)
-                            .background(t.2).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }.buttonStyle(.aviPress)
+                ForEach(tiles) { t in
+                    Button { onPick(t.query) } label: { tileBody(t) }.buttonStyle(.aviPress)
                 }
             }.aviFadeIn()
         }.padding(.horizontal, 20)
