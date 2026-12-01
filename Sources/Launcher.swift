@@ -22,6 +22,9 @@ struct LauncherView: View {
                         s.add(2640, artist: "אייל גולן"); s.add(1530, artist: "עומר אדם"); s.add(720, artist: "נועה קירל")
                         s.flush()
                     }
+            } else if shot == "album" {
+                // CI only: opens the first catalogue album for "אייל גולן" so the album page can be screenshotted.
+                AviAlbumShot().environmentObject(avi).environment(\.layoutDirection, .rightToLeft)
             } else if shot == "menu" {
                 // Static replica of the G5 TrackRow menu items: a Menu cannot be forced open
                 // without a tap, so this lists the same labels/icons for visual verification only.
@@ -147,5 +150,17 @@ struct LauncherView: View {
             .shadow(color: .black.opacity(0.14), radius: 14, y: 7)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// CI screenshot helper (verification only): never reached without the -aviShot album launch argument.
+struct AviAlbumShot: View {
+    @StateObject private var chrome = AviChromeState()
+    @State private var ref: AviAlbumRef?
+    var body: some View {
+        NavigationStack {
+            if let r = ref { AlbumView(ref: r).environmentObject(chrome) } else { ProgressView() }
+        }
+        .task { ref = await AviAPI.searchAlbums("אייל גולן").first }
     }
 }
