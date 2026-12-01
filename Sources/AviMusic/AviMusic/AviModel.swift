@@ -6,6 +6,9 @@ struct AviPlaylist: Codable, Identifiable, Equatable {
     var id: Int
     var name: String
     var tracks: [AviTrack] = []
+    var createdAt: Date? = nil     // set once at creation; nil on playlists that predate G28
+    var updatedAt: Date? = nil     // bumped on add/remove/reorder of its songs
+    var lastPlayedAt: Date? = nil  // bumped when play/shuffle is tapped on the playlist screen
 }
 
 struct AviLibrary: Codable, Equatable {
@@ -98,23 +101,32 @@ final class AviModel: ObservableObject {
     @discardableResult
     func createPlaylist(_ name: String) -> Int {
         let id = Int(Date().timeIntervalSince1970 * 1000)
-        lib.playlists.append(AviPlaylist(id: id, name: name))
+        lib.playlists.append(AviPlaylist(id: id, name: name, createdAt: Date(), updatedAt: Date()))
         return id
     }
     func add(_ t: AviTrack, toPlaylist id: Int) {
         guard let i = lib.playlists.firstIndex(where: { $0.id == id }),
               !lib.playlists[i].tracks.contains(where: { $0.id == t.id }) else { return }
         lib.playlists[i].tracks.append(t)
+        lib.playlists[i].updatedAt = Date()
     }
     func deletePlaylist(_ id: Int) { lib.playlists.removeAll { $0.id == id } }
     func remove(_ t: AviTrack, fromPlaylist id: Int) {
         guard let i = lib.playlists.firstIndex(where: { $0.id == id }) else { return }
         lib.playlists[i].tracks.removeAll { $0.id == t.id }
+        lib.playlists[i].updatedAt = Date()
+    }
+
+    /// Playlist screen play/shuffle taps mark the playlist as played (ref #43 "תאריך הפעלה אחרון").
+    func markPlaylistPlayed(_ id: Int) {
+        guard let i = lib.playlists.firstIndex(where: { $0.id == id }) else { return }
+        lib.playlists[i].lastPlayedAt = Date()
     }
 
     func moveInPlaylist(_ id: Int, from: IndexSet, to: Int) {
         guard let i = lib.playlists.firstIndex(where: { $0.id == id }) else { return }
         lib.playlists[i].tracks.move(fromOffsets: from, toOffset: to)
+        lib.playlists[i].updatedAt = Date()   // G28: reorder bumps updatedAt (folded per writer's merge note)
     }
 
     // MARK: Station (radio): a seed song, then similar songs only.
