@@ -47,8 +47,9 @@ struct ReleaseShelf: View {
 
 extension View {
     func aviDestinations() -> some View {
-        self.navigationDestination(for: AviArtist.self) { ArtistView(artist: $0) }
-            .navigationDestination(for: AviAlbumRef.self) { AlbumView(ref: $0) }
+        // G61: zoom destinations join only where a stack set .aviZoomNS (home); elsewhere they are a no-op.
+        self.navigationDestination(for: AviArtist.self) { ArtistView(artist: $0).aviZoomDestination(id: "artist-\($0.id)") }
+            .navigationDestination(for: AviAlbumRef.self) { AlbumView(ref: $0).aviZoomDestination(id: "album-\($0.id)") }
     }
 }
 
