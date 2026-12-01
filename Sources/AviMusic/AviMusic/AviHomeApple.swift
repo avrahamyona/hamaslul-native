@@ -39,18 +39,15 @@ struct AviHomeApple: View {
     @EnvironmentObject var m: AviModel
     @EnvironmentObject private var chrome: AviChromeState
     var onExit: () -> Void
-    @State private var picked: [AviTrack] = []
-    @State private var pickedTitle = "" 
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 26) {
                     AviScrollProbe()
                     Text("עמוד הבית").font(.system(size: 34, weight: .bold)).padding(.horizontal, 20)
-                    Divider().padding(.horizontal, 20)
-                    AviHomeMixes { tracks, title in picked = tracks; pickedTitle = title }
-                    if !m.lib.history.isEmpty {
+                    AviHomeShelves(row: .topPicks)            // row 1: בחירות מובילות עבורך
+                    if !m.lib.history.isEmpty {                // row 2: הושמעו לאחרונה (unchanged)
                         AviShelfHeader(title: "הושמעו לאחרונה").aviFadeIn()
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 14) {
@@ -66,15 +63,32 @@ struct AviHomeApple: View {
                             }.padding(.horizontal, 20).scrollTargetLayout()
                         }.scrollTargetBehavior(.viewAligned).aviFadeIn()
                     }
-                    if !picked.isEmpty {
-                        AviShelfHeader(title: pickedTitle)
-                        ForEach(picked) { t in TrackRow(t: t, list: picked).padding(.horizontal, 20) }
-                    }
+                    AviMoreLikeRow(slot: 0)                               // row 3: עוד כמו (hidden until he opens albums)
+                    AviHomeShelves(row: .forYou)                          // row 4: פלייליסטים במיוחד עבורך
+                    AviMoreLikeRow(slot: 1)                               // row 5: a second, different "עוד כמו"
+                    AviHomeShelves(row: .stations)                        // row 6: תחנות בשבילך
+                    AviHomeShelves(row: .moods)                           // row 7: אווירה
+                    AviNewItemsRow()                                      // row 8: חדש
+                    AviFansRow(slot: 0)                                   // row 9: מעריצי X אוהבים גם
+                    AviFavArtistsRow()                                    // row 10: האמנים האהובים עליך
+                    AviFansRow(slot: 1)                                   // row 11: a second one
+                    AviReplayRow()                                        // row 12: הפעלה חוזרת (approximation)
+                    AviMoreFromRow()                                      // row 13: עוד מהאמנים שלך
+                    AviItemRow(title: "חדש ופופולרי בישראל", items: AviQueryRows.trending)   // row 14 (approximation)
+                    AviItemRow(title: "פלייליסטים לפי סגנון", items: AviQueryRows.genres)    // row 15 (approximation)
+                    AviItemRow(title: "לפי מצב הרוח עכשיו", items: AviQueryRows.byHour)      // row 16 (time of day, approximation)
                 }
                 .padding(.bottom, 190)
             }
             .aviTracksScroll(chrome)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button(action: onExit) { Label("חיים שלי", systemImage: "square.grid.2x2") }.tint(aviRed) } }
+            .onAppear { AviAutoStar.shared.model = m; AviAutoStar.shared.check() }
+            .toolbar {
+                // RTL: trailing = left edge. Profile circle top-left, no action yet (user 19:29). The "חיים שלי" switch stays at the leading (right) edge.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {} label: { Image(systemName: "person.crop.circle.fill").font(.system(size: 30)).foregroundStyle(aviRed) }.buttonStyle(.plain)
+                }
+                ToolbarItem(placement: .topBarLeading) { Button(action: onExit) { Label("חיים שלי", systemImage: "square.grid.2x2") }.tint(aviRed) }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .aviDestinations()
         }
