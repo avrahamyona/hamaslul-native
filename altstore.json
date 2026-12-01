@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.8",
+          "date": "2026-12-01T02:03:44Z",
+          "size": 1168429,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.8/hamaslul-sheli-native.ipa",
+          "localizedDescription": "Autoplay rotates between artists instead of playing one artist in a row",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.7",
           "date": "2026-12-01T01:47:40Z",
           "size": 1159565,
