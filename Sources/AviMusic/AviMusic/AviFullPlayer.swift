@@ -9,6 +9,7 @@ import SwiftUI
 struct FullPlayer: View {
     @EnvironmentObject var m: AviModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var tint = AviArtTint()
     @StateObject private var route = AviRouteName()
     @State private var showQueue = false
@@ -37,16 +38,17 @@ struct FullPlayer: View {
             if let t = m.current {
                 Spacer(minLength: 0)
                 Art(t: t, size: 320).shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-                    .scaleEffect(m.isPlaying ? 1 : 0.9).animation(.spring(response: 0.4), value: m.isPlaying)
+                    .scaleEffect(m.isPlaying && !reduceMotion ? 1 : 0.9).animation(.spring(response: 0.4), value: m.isPlaying)
+                    .id("art-\(t.id)").transition(.opacity)
                 Spacer(minLength: 0)
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(t.title).font(.system(size: 22, weight: .bold)).foregroundStyle(fg).lineLimit(2)
+                        Text(t.title).font(.system(size: 22, weight: .bold)).foregroundStyle(fg).lineLimit(2).id("ttl-\(t.id)").transition(.opacity)
                         Text(t.artist).font(.system(size: 18)).foregroundStyle(sub).lineLimit(1)
                     }
                     Spacer()
                     HStack(spacing: 10) {
-                        Button { m.toggleLike(t) } label: { pill(m.isLiked(t) ? "star.fill" : "star") }
+                        Button { m.toggleLike(t) } label: { AviStarIcon(on: m.isLiked(t)).font(.system(size: 15, weight: .bold)).foregroundStyle(fg).frame(width: 34, height: 34).background(Circle().fill(dark ? Color.white.opacity(0.18) : Color.black.opacity(0.08))) }
                         Menu {
                             Button { Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: { Label("מעבר לאלבום", systemImage: "square.stack") }
                             Button { Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: { Label("מעבר לאומן", systemImage: "music.mic") }
@@ -65,8 +67,8 @@ struct FullPlayer: View {
                 HStack(spacing: 56) {
                     AviHoldSeek(direction: -1, image: "backward.fill")
                     Button { m.toggle() } label: {
-                        Image(systemName: m.loading ? "ellipsis" : (m.isPlaying ? "pause.fill" : "play.fill")).font(.system(size: 50))
-                    }
+                        Image(systemName: m.loading ? "ellipsis" : (m.isPlaying ? "pause.fill" : "play.fill")).font(.system(size: 50)).contentTransition(.symbolEffect(.replace))
+                    }.buttonStyle(AviPressStyle(scale: 0.9))
                     AviHoldSeek(direction: 1, image: "forward.fill")
                 }.foregroundStyle(fg).environment(\.layoutDirection, .leftToRight)
                 AviVolumeBar().padding(.horizontal, 28).foregroundStyle(sub)
@@ -85,10 +87,11 @@ struct FullPlayer: View {
         }
         .background(wash.ignoresSafeArea())
         .onAppear { if let t = m.current { tint.load(t) } }
-        .onChange(of: m.current?.id) { _ in if let t = m.current { tint.load(t) } }
+        .onChange(of: m.current?.id) { _ in if let t = m.current { withAnimation(.easeInOut(duration: 0.3)) { tint.load(t) } } }
+        .animation(.easeInOut(duration: 0.6), value: tint.color.description)
         .environment(\.layoutDirection, .rightToLeft)
-        .sheet(isPresented: $showQueue) { QueueView() }
-        .sheet(isPresented: $showLyrics) { LyricsView() }
+        .sheet(isPresented: $showQueue) { QueueView().presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showLyrics) { LyricsView().presentationDragIndicator(.visible) }
         .sheet(item: $dest) { AviDestSheet(d: $0) }
     }
 }
