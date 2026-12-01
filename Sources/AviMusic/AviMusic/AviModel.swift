@@ -43,6 +43,11 @@ final class AviModel: ObservableObject {
     @Published var position: Double = 0
     @Published var duration: Double = 0
     @Published var message: String?
+    @Published var toast: String?
+    func flash(_ s: String) {
+        toast = s
+        Task { try? await Task.sleep(nanoseconds: 1_800_000_000); if self.toast == s { self.toast = nil } }
+    }
 
     private let player = AVPlayer()
     private var timeObs: Any?
@@ -134,10 +139,10 @@ final class AviModel: ObservableObject {
         start()
     }
     func playNext(_ t: AviTrack) {
-        if queue.isEmpty { play(t) } else { queue.insert(t, at: min(index + 1, queue.count)) }
+        if queue.isEmpty { play(t) } else { queue.insert(t, at: min(index + 1, queue.count)); flash("נוסף לתחילת התור") }
     }
     func addToEnd(_ t: AviTrack) {
-        if queue.isEmpty { play(t) } else { queue.append(t) }
+        if queue.isEmpty { play(t) } else { queue.append(t); flash("נוסף לסוף התור") }
     }
     func jump(to i: Int) { guard queue.indices.contains(i) else { return }; index = i; start() }
 
