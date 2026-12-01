@@ -18,6 +18,7 @@ struct AviPill: View {
 }
 
 struct AviCollectionHeader: View {
+    @Environment(\.colorScheme) private var scheme
     let coverURL: URL?
     let title: String
     let subtitle: String      // artist (red, like Apple)
@@ -30,10 +31,17 @@ struct AviCollectionHeader: View {
             Text(title).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center)
             if !subtitle.isEmpty { Text(subtitle).font(.system(size: 20)).foregroundStyle(aviRed) }
             if !info.isEmpty { Text(info).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary) }
-            HStack(spacing: 12) {
-                AviPill(title: "ערבוב", icon: "shuffle", primary: false, action: onShuffle)
-                AviPill(title: "הפעלה", icon: "play.fill", primary: true, action: onPlay)
-            }.padding(.horizontal, 20).padding(.top, 12)
+            HStack(spacing: 28) {      // G45: round buttons like the approved album mock: shuffle, big play (white in dark, red in light)
+                Button(action: onShuffle) {
+                    Image(systemName: "shuffle").font(.system(size: 18, weight: .semibold)).foregroundStyle(.primary)
+                        .frame(width: 48, height: 48).background(Circle().fill(Color(.secondarySystemFill)))
+                }.buttonStyle(.plain)
+                Button(action: onPlay) {
+                    Image(systemName: "play.fill").font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                        .frame(width: 66, height: 66).background(Circle().fill(scheme == .dark ? Color.white : aviRed))
+                }.buttonStyle(.plain)
+            }.padding(.top, 12)
         }
     }
 }
