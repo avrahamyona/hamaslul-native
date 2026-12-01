@@ -13,6 +13,14 @@
       "tintColor": "3A86FF",
       "versions": [
         {
+          "version": "0.5.13",
+          "date": "2026-12-01T04:17:23Z",
+          "size": 1206022,
+          "downloadURL": "https://github.com/avrahamyona/hamaslul-native/releases/download/v0.5.13/hamaslul-sheli-native.ipa",
+          "localizedDescription": "The app remembers where you stopped and waits there, paused, when you come back",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.5.12",
           "date": "2026-12-01T03:46:44Z",
           "size": 1198421,
