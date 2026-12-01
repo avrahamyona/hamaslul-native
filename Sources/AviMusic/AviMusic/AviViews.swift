@@ -2,13 +2,42 @@ import SwiftUI
 
 let aviRed = Color(hex: 0xFA2D48)
 
+private struct AviPlayerPresenter: ViewModifier {
+    @Binding var showFull: Bool
+    var ns: Namespace.ID
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.fullScreenCover(isPresented: $showFull) { FullPlayer().aviZoomDestination(id: "player", in: ns) }
+        } else {
+            content.sheet(isPresented: $showFull) { FullPlayer() }
+        }
+    }
+}
+
 struct AviRoot: View {
     @EnvironmentObject var m: AviModel
     var onExit: () -> Void
     @State private var tab = UserDefaults.standard.integer(forKey: "aviTab") // aviTab key exists only in CI screenshot runs
     @State private var showFull = false
+    @StateObject private var chrome = AviChromeState()
+    @Namespace private var ns
 
     var body: some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                AviRootNative(onExit: onExit, tab: $tab, showFull: $showFull)
+                    .sheet(isPresented: $showFull) { FullPlayer() }
+                    .overlay(alignment: .bottom) { AviToast().padding(.bottom, 130).allowsHitTesting(false) }
+                    .environment(\.layoutDirection, .rightToLeft)
+            } else {
+                customRoot
+            }
+        }
+        .environmentObject(chrome)
+        .animation(.easeInOut(duration: 0.2), value: tab)
+    }
+
+    private var customRoot: some View {
         TabView(selection: $tab) {
             AviHomeApple(onExit: onExit).toolbar(.hidden, for: .tabBar).tag(0)
             AviBrowse().toolbar(.hidden, for: .tabBar).tag(1)
@@ -19,11 +48,12 @@ struct AviRoot: View {
         .tint(aviRed)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
-                if m.current != nil { MiniPlayer { showFull = true } }
+                if m.current != nil { MiniPlayer(ns: ns) { showFull = true }.padding(.bottom, chrome.minimized ? 0 : 8) }
                 AviFloatingTabBar(tab: $tab)
             }.background(alignment: .bottom) { AviChromeVeil() }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: chrome.minimized)
         }
-        .sheet(isPresented: $showFull) { FullPlayer() }
+        .modifier(AviPlayerPresenter(showFull: $showFull, ns: ns))
         .overlay(alignment: .bottom) { AviToast().padding(.bottom, 190).allowsHitTesting(false) }
         .animation(.easeInOut(duration: 0.2), value: m.toast)
         .environment(\.layoutDirection, .rightToLeft)
@@ -346,6 +376,7 @@ struct PlaylistView: View {
 // "חדש": genre tiles, each opens a 30-song list for that style.
 struct AviBrowse: View {
     @EnvironmentObject var m: AviModel
+    @EnvironmentObject private var chrome: AviChromeState
     static let tiles: [(String, String)] = [
         ("מוזיקה ים תיכונית", "מוזיקה פופ ים תיכונית"), ("מוזיקה ערבית", "מוזיקה ערבית אמיתית"),
         ("מוזיקה יהודית", "מוזיקה יהודית"), ("שירי שבת", "שירי שבת"), ("מוזיקה עברית", "מוזיקה עברית להיטים"),
@@ -355,6 +386,7 @@ struct AviBrowse: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    AviScrollProbe()
                     AviNewHero()
                     Text("עיון לפי סגנון").font(.system(size: 22, weight: .bold)).padding(.horizontal, 16)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -441,13 +473,15 @@ struct AviRadio: View {
 
 struct MiniPlayer: View {
     @EnvironmentObject var m: AviModel
+    @EnvironmentObject var chrome: AviChromeState
+    var ns: Namespace.ID
     var open: () -> Void
     var body: some View {
         if let t = m.current {
             HStack(spacing: 12) {
                 Button(action: open) {
                     HStack(spacing: 12) {
-                        Art(t: t, size: 44)
+                        Art(t: t, size: 44).aviZoomSource(id: "player", in: ns)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                             Text(m.message ?? (m.loading ? "טוען…" : t.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -455,7 +489,7 @@ struct MiniPlayer: View {
                         Spacer()
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                Button { m.toggle() } label: { Image(systemName: m.isPlaying ? "pause.fill" : "play.fill").font(.title2) }
+                Button { m.toggle() } label: { Image(systemName: m.isPlaying ? "pause.fill" : "play.fill").font(.title2).contentTransition(.symbolEffect(.replace)) }.buttonStyle(AviPressStyle(scale: 0.9))
                 Button { m.next() } label: { Image(systemName: "forward.fill").font(.title3) }
             }
             .foregroundStyle(.primary).padding(.horizontal, 14).padding(.vertical, 8)
