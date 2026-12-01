@@ -170,6 +170,7 @@ struct LyricsView: View {
             if let r = await AviLyrics.fetch(for: t) {
                 if r.instrumental { instrumental = true; state = 2 }
                 else { lines = r.lines; synced = r.synced; state = 1 }
+                AviLyricSearch.record(t, text: r.lines.map { $0.text }.joined(separator: "\n"))
             } else { state = 2 }
         }
     }
