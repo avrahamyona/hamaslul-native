@@ -10,7 +10,7 @@ struct AviRoot: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            AviHome(onExit: onExit).toolbar(.hidden, for: .tabBar).tag(0)
+            AviHomeApple(onExit: onExit).toolbar(.hidden, for: .tabBar).tag(0)
             AviBrowse().toolbar(.hidden, for: .tabBar).tag(1)
             PodcastsTab().toolbar(.hidden, for: .tabBar).tag(2)
             AviLibraryView().toolbar(.hidden, for: .tabBar).tag(3)
@@ -21,7 +21,7 @@ struct AviRoot: View {
             VStack(spacing: 8) {
                 if m.current != nil { MiniPlayer { showFull = true } }
                 AviFloatingTabBar(tab: $tab)
-            }
+            }.background(alignment: .bottom) { AviChromeVeil() }
         }
         .sheet(isPresented: $showFull) { FullPlayer() }
         .overlay(alignment: .bottom) { AviToast().padding(.bottom, 190).allowsHitTesting(false) }
@@ -36,8 +36,8 @@ struct Art: View {
     var body: some View {
         AsyncImage(url: t.thumb) { ph in
             switch ph {
-            case .success(let i): i.resizable().aspectRatio(contentMode: .fill)
-            default: Color(white: 0.92).overlay(Image(systemName: "music.note").foregroundStyle(.gray))
+            case .success(let i): i.resizable().aspectRatio(contentMode: .fill).scaleEffect(4.0 / 3.0)
+            default: AviTheme.placeholder.overlay(Image(systemName: "music.note").foregroundStyle(.secondary))
             }
         }
         .frame(width: size, height: size).clipped()
@@ -309,10 +309,10 @@ struct PlaylistView: View {
         List {
             if let p {
                 if let f = p.tracks.first {
-                    HStack(spacing: 12) {
-                        Button { m.markPlaylistPlayed(id); m.play(f, in: p.tracks) } label: { Label("נגן", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(.white).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 10)) }
-                        Button { m.markPlaylistPlayed(id); let s = p.tracks.shuffled(); m.play(s[0], in: s) } label: { Label("ערבב", systemImage: "shuffle").frame(maxWidth: .infinity).padding(.vertical, 10).foregroundStyle(aviRed).background(aviRed.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10)) }
-                    }.buttonStyle(.plain).listRowSeparator(.hidden)
+                    AviCollectionHeader(coverURL: f.thumb, title: p.name, subtitle: "", info: playlistSummary(p),
+                        onPlay: { m.markPlaylistPlayed(id); m.play(f, in: p.tracks) },
+                        onShuffle: { m.markPlaylistPlayed(id); let s = p.tracks.shuffled(); m.play(s[0], in: s) })
+                    .listRowSeparator(.hidden)
                     Button { showShare = true } label: {
                         HStack {
                             Text("שיתוף הפלייליסט עם קוד").font(.subheadline.weight(.semibold)).foregroundStyle(aviRed)
@@ -320,9 +320,6 @@ struct PlaylistView: View {
                             Image(systemName: "chevron.left").foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
-                    Text(playlistSummary(p))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .listRowSeparator(.hidden)
                 }
                 ForEach(p.tracks) { t in TrackRow(t: t, list: p.tracks) }
                     .onMove { m.moveInPlaylist(id, from: $0, to: $1) }
@@ -357,16 +354,20 @@ struct AviBrowse: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(Array(Self.tiles.enumerated()), id: \.offset) { i, tile in
-                        NavigationLink(value: GenreRef(title: tile.0, query: tile.1)) {
-                            Text(tile.0).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                                .frame(maxWidth: .infinity, minHeight: 90)
-                                .background(LinearGradient(colors: [AviBrowse.hue(i), AviBrowse.hue(i).opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }.buttonStyle(.plain)
-                    }
-                }.padding(16).padding(.bottom, 90)
+                VStack(alignment: .leading, spacing: 20) {
+                    AviNewHero()
+                    Text("עיון לפי סגנון").font(.system(size: 22, weight: .bold)).padding(.horizontal, 16)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ForEach(Array(Self.tiles.enumerated()), id: \.offset) { i, tile in
+                            NavigationLink(value: GenreRef(title: tile.0, query: tile.1)) {
+                                Text(tile.0).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, minHeight: 90)
+                                    .background(LinearGradient(colors: [AviBrowse.hue(i), AviBrowse.hue(i).opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(16)
+                }.padding(.bottom, 90)
             }
             .navigationTitle("חדש")
             .navigationDestination(for: GenreRef.self) { GenreView(ref: $0) }
@@ -459,8 +460,9 @@ struct MiniPlayer: View {
             }
             .foregroundStyle(.primary).padding(.horizontal, 14).padding(.vertical, 8)
             .padding(.horizontal, 16)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1))
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 1))
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
             .padding(.horizontal, 20)
         }
     }
