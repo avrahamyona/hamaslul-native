@@ -133,6 +133,7 @@ struct AviSearchB: View {
             .navigationTitle("חיפוש")
             .aviTracksScroll(chrome)
             .onChange(of: q) { _, newValue in typed(newValue) }
+            .onReceive(NotificationCenter.default.publisher(for: .aviFocusSearchField)) { _ in fieldFocused = true }   // G77/mock3: re-tap on the search tab opens the field
             .aviDestinations()
         }
     }
