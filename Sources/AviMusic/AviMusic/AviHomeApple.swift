@@ -35,6 +35,9 @@ struct AviShelfHeader: View {
     }
 }
 
+// G97: mm:ss for the resume banner.
+private func fmtResume(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
+
 struct AviHomeApple: View {
     @EnvironmentObject var m: AviModel
     @EnvironmentObject private var chrome: AviChromeState
@@ -48,6 +51,25 @@ struct AviHomeApple: View {
                     AviScrollProbe()
                     // G61 (OBSERVED s_e3 7-9): no in-scroll title - the bar's LARGE title collapses to a small one on scroll.
                     Spacer().frame(height: 0)
+                    // G97 (user 19:10, via main): after leaving the app the last song was restored but had NO way to
+                    // continue it. An explicit resume banner at the top of home until any play starts (AviModel clears
+                    // the flag). Resumes from the exact saved second (the saved position already sits in the player).
+                    if m.resumedFromColdStart, let t = m.current, !m.isPlaying {
+                        Button { m.toggle() } label: {
+                            HStack(spacing: 12) {
+                                Art(t: t, size: 48)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("ממשיכים מאיפה שהפסקת").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                                    Text(t.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                    Text(t.artist + " · " + fmtResume(m.position)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "play.fill").font(.system(size: 20)).foregroundStyle(.white)
+                                    .frame(width: 44, height: 44).background(Circle().fill(aviRed))
+                            }.padding(10)
+                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemBackground)))
+                        }.buttonStyle(.aviPress).padding(.horizontal, 16).aviFadeIn()
+                    }
                     AviHomeShelves(row: .topPicks)            // row 1: בחירות מובילות עבורך
                         .padding(.top, -16)   // G77 (user 17:32): shrink the gap under the large "עמוד הבית" title (ESTIMATE 16pt; CI screenshot decides)
                     if !m.lib.history.isEmpty {                // row 2: הושמעו לאחרונה (unchanged)
