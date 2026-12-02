@@ -35,6 +35,8 @@ targets:
         NSCalendarsUsageDescription: "כדי להציג את אירועי היום שלך במסך הבית"
         NSRemindersUsageDescription: "כדי להציג את התזכורות שלך להיום במסך הבית"
         NSRemindersFullAccessUsageDescription: "כדי להציג את התזכורות שלך להיום במסך הבית"
+        NSSpeechRecognitionUsageDescription: "כדי לחפש שירים ואמנים בקול"
+        NSMicrophoneUsageDescription: "כדי לחפש שירים ואמנים בקול"
     entitlements:
       path: Support/App.entitlements
       properties:
