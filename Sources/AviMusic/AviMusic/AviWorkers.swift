@@ -18,6 +18,14 @@ enum AviWorkers {
         URL(string: host + "/audio/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id))
     }
     static func pick(_ id: String) async -> URL? {
+        let u = await probe(id)
+        if u == nil { markBad() }   // G68: both hosts failed their probe - stop paying 12 s timeouts on every song for a while
+        return u
+    }
+    // G71b (user 08:03, "songs that never play"): one probed worker shot used only as a last resort while the
+    // window is sick - slow beats silent for a cipher-only video. A failure here does NOT extend the sick window.
+    static func lastResort(_ id: String) async -> URL? { await probe(id) }
+    private static func probe(_ id: String) async -> URL? {
         await withTaskGroup(of: URL?.self) { g in
             for h in hosts {
                 g.addTask {
@@ -30,7 +38,6 @@ enum AviWorkers {
                 }
             }
             for await r in g { if let r { g.cancelAll(); return r } }
-            markBad()   // G68: both hosts failed their probe - stop paying 12 s timeouts on every song for a while
             return nil
         }
     }
