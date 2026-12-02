@@ -32,20 +32,36 @@ private func aviLoad(_ it: AviShelfItem) async -> [AviTrack] {
     return Array(r.filter { $0.dur > 60 && $0.dur < 600 }.prefix(30))
 }
 
+// G62 (user 00:08; OBSERVED on Apple's cards): the gradient blobs drift continuously. G72: extracted so the same
+// living background runs on big cards, mood pills (item 5) and the listening-summary square (item 3).
+// seed varies the rhythm so a row does not pulse in sync; scale shrinks the blobs for smaller tiles. Reduce Motion = static.
+struct AviLivingBlobs: View {
+    let hue: [Color]
+    var seed: Int = 0
+    var scale: CGFloat = 1
+    @State private var drift = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    var body: some View {
+        let d = drift && !reduce
+        ZStack {
+            Circle().fill(hue[0].opacity(0.55)).frame(width: 220 * scale)
+                .offset(x: (80 + (d ? 34 : -34)) * scale, y: (110 + (d ? -30 : 30)) * scale).blur(radius: 32 * scale)
+                .animation(.easeInOut(duration: 14 + Double(seed % 3) * 2.5).repeatForever(autoreverses: true), value: drift)
+            Circle().fill(.white.opacity(0.22)).frame(width: 170 * scale)
+                .offset(x: (-90 + (d ? -40 : 40)) * scale, y: (-110 + (d ? 26 : -26)) * scale).blur(radius: 28 * scale)
+                .animation(.easeInOut(duration: 19 + Double(seed % 4) * 2).repeatForever(autoreverses: true), value: drift)
+        }
+        .onAppear { drift = true }
+    }
+}
+
 // Big 3:4 gradient card, big centred white title, artist list at the bottom (no Apple logo).
 struct AviBigCard: View {
     let item: AviShelfItem
-    @State private var drift = false   // G62: the gradient blobs drift continuously (user 00:08; OBSERVED on Apple's cards)
-    @Environment(\.accessibilityReduceMotion) private var reduce
     var body: some View {
         ZStack {
             LinearGradient(colors: item.hue, startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(item.hue[0].opacity(0.55)).frame(width: 220)
-                .offset(x: 80 + (drift && !reduce ? 34 : -34), y: 110 + (drift && !reduce ? -30 : 30)).blur(radius: 32)
-                .animation(.easeInOut(duration: 14).repeatForever(autoreverses: true), value: drift)
-            Circle().fill(.white.opacity(0.22)).frame(width: 170)
-                .offset(x: -90 + (drift && !reduce ? -40 : 40), y: -110 + (drift && !reduce ? 26 : -26)).blur(radius: 28)
-                .animation(.easeInOut(duration: 19).repeatForever(autoreverses: true), value: drift)
+            AviLivingBlobs(hue: item.hue, seed: item.title.count)   // G62 living gradient
             VStack {
                 Spacer()
                 Text(item.title).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white).multilineTextAlignment(.center).minimumScaleFactor(0.6)
@@ -56,29 +72,44 @@ struct AviBigCard: View {
             }.padding(14)
         }
         .frame(width: 238, height: 318).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .onAppear { drift = true }
     }
 }
 
-// Station square: generic graphic (arrow fan) like Apple's radio tile, or an artist photo in a circle when it is built from one artist.
+// G72 (user 8:10, item 6): square thumbnail for the opening list panels - was a 3:4 rectangle ("ריבוע ולא מלבן").
+// A single-artist item (station, "שירים לפי אמנים") shows the artist's photo; a mixed item shows the living gradient + title.
+struct AviMiniTile: View {
+    let item: AviShelfItem
+    var size: CGFloat = 66
+    @ObservedObject private var photos = AviArtistPhotos.shared
+    private var soloArtist: String? { item.artists.count == 1 ? item.artists[0] : nil }
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: item.hue, startPoint: .topLeading, endPoint: .bottomTrailing)
+            AviLivingBlobs(hue: item.hue, seed: item.title.count, scale: 0.4)
+            if let a = soloArtist, photos.url(a) != nil {
+                Cover(url: photos.url(a), size: size)   // square = this artist's photo
+            } else {
+                Text(item.title).font(.system(size: size * 0.18, weight: .bold)).foregroundStyle(.white)
+                    .multilineTextAlignment(.center).minimumScaleFactor(0.6).padding(4)
+            }
+        }
+        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onAppear { if let a = soloArtist { AviArtistPhotos.shared.load(a) } }
+    }
+}
+
+// G72 (user 8:10, item 4): no big square for stations - just a circle with the artist's photo (round = artist), name and "תחנת רדיו".
 struct AviStationTile: View {
     let item: AviShelfItem
     @ObservedObject private var photos = AviArtistPhotos.shared
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ZStack {
-                LinearGradient(colors: item.hue, startPoint: .topLeading, endPoint: .bottomTrailing)
-                Path { p in p.move(to: CGPoint(x: 155, y: 77)); p.addLine(to: CGPoint(x: 20, y: 0)); p.addLine(to: CGPoint(x: 20, y: 155)); p.closeSubpath() }
-                    .fill(.white.opacity(0.16))
-                if let a = item.artists.first, item.kind == .station {
-                    Cover(url: photos.url(a), size: 74, round: true).overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 2))   // round = artist
-                }
-            }
-            .frame(width: 155, height: 155).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text(item.title).font(.system(size: 14)).lineLimit(1).frame(width: 155, alignment: .leading)
-            Text("תחנת רדיו").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 155, alignment: .leading)
+        VStack(spacing: 6) {
+            Cover(url: item.artists.first.flatMap { photos.url($0) }, size: 130, round: true)
+                .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 2))
+            Text(item.title).font(.system(size: 14)).lineLimit(1).frame(width: 130)
+            Text("תחנת רדיו").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 130)
         }
-        .onAppear { if item.kind == .station, let a = item.artists.first { AviArtistPhotos.shared.load(a) } }
+        .onAppear { if let a = item.artists.first { AviArtistPhotos.shared.load(a) } }
     }
 }
 
@@ -113,7 +144,7 @@ struct AviShelfListPage: View {
         List(items) { it in
             NavigationLink { AviItemListPage(item: it).aviZoomDestination(id: "mix-\(it.id)") } label: {
                 HStack(spacing: 12) {
-                    AviBigCard(item: it).scaleEffect(0.28).frame(width: 66, height: 89).aviZoomSource(id: "mix-\(it.id)")
+                    AviMiniTile(item: it).aviZoomSource(id: "mix-\(it.id)")   // G72: square thumbnail, not a rectangle
                     VStack(alignment: .leading, spacing: 2) { Text(it.title).font(.system(size: 16, weight: .semibold)); Text(it.artists.prefix(3).joined(separator: ", ")).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
@@ -165,7 +196,8 @@ struct AviHomeShelves: View {
          AviShelfItem(title: "שירי ילדות", artists: ["להקת הנוער"], hue: aviRowPalette[6], query: "שירי ילדות ישראלים"),
          AviShelfItem(title: "להיטי שנות ה-2000", artists: ["שרית חדד", "אייל גולן"], hue: aviRowPalette[7], query: "להיטי שנות ה-2000 ישראל"),
          AviShelfItem(title: "שירי חופש", artists: ["שלומי שבת"], hue: aviRowPalette[8], query: "שירי קיץ ישראלים"),
-         AviShelfItem(title: "שירי אהבה", artists: ["עומר אדם", "עידן רייכל"], hue: aviRowPalette[9], query: "שירי אהבה ישראלים")]
+         AviShelfItem(title: "שירי אהבה", artists: ["עומר אדם", "עידן רייכל"], hue: aviRowPalette[9], query: "שירי אהבה ישראלים"),
+         AviShelfItem(title: "שירי נוסטלגיה", artists: ["זוהר ארגוב", "חיים משה"], hue: aviRowPalette[0], query: "שירי נוסטלגיה ישראלים")]   // G72 item 2: 10-tile minimum (his 22:28 rule)
     }
     private var stations: [AviShelfItem] {
         top.prefix(10).map { AviShelfItem(title: "תחנת \($0)", artists: [$0], hue: [Color(hex: 0xFF5A6E), Color(hex: 0xFF2D55)], query: $0, kind: .station) }
@@ -218,7 +250,10 @@ struct AviHomeShelves: View {
                                 if busy == v.name { ProgressView().tint(.white) } else { Image(systemName: "waveform").foregroundStyle(.white.opacity(0.9)) }
                             }
                             .padding(.horizontal, 16).frame(width: 209, height: 87)
-                            .background(LinearGradient(colors: Self.vibeColors[i % Self.vibeColors.count], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .background(ZStack {
+                                LinearGradient(colors: Self.vibeColors[i % Self.vibeColors.count], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                AviLivingBlobs(hue: Self.vibeColors[i % Self.vibeColors.count], seed: i, scale: 0.55)   // G72 item 5 (user 8:10): subtle living background tinted per category - he asked for this row directly (supersedes G62's "static until he sends a video")
+                            })
                             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         }.buttonStyle(.aviPress)
                     }
