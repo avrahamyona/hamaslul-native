@@ -202,15 +202,15 @@ struct ArtistView: View {
             }
         }
         .task {   // releases (worker) -> albums show at once, then top songs
-            if let r = await Self.race(12) { await AviAPI.releases(artist.id) }, !r.isEmpty { releases = r; AviAPI.cacheArtistPageSlice(artist.id, releases: r) }
+            if let r = await Self.race(12, { await AviAPI.releases(artist.id) }), !r.isEmpty { releases = r; AviAPI.cacheArtistPageSlice(artist.id, releases: r) }
             loaded = true
-            if let t = await Self.race(30) { await AviTopSongs.topSongs(artistId: artist.id, releases: releases) }, !t.isEmpty { top = t }
+            if let t = await Self.race(30, { await AviTopSongs.topSongs(artistId: artist.id, releases: releases) }), !t.isEmpty { top = t }
         }
         .task {
-            if let s = await Self.race(12) { await AviAPI.similarArtists(artist.id) }, !s.isEmpty { similar = s; AviAPI.cacheArtistPageSlice(artist.id, similar: s) }
+            if let s = await Self.race(12, { await AviAPI.similarArtists(artist.id) }), !s.isEmpty { similar = s; AviAPI.cacheArtistPageSlice(artist.id, similar: s) }
         }
         .task {   // Piped search: only the fallback list for the play button
-            guard let all = await Self.race(15) { await AviAPI.search(artist.name) } else { return }
+            guard let all = await Self.race(15, { await AviAPI.search(artist.name) }) else { return }
             let key = AviAPI.norm(artist.name)
             let f = all.filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }
             if !f.isEmpty { songs = f; AviAPI.cacheArtistPageSlice(artist.id, songs: f) }
