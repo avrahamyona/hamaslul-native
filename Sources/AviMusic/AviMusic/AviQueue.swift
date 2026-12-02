@@ -6,6 +6,8 @@ import SwiftUI
 // "∞ הפעלה אוטומטית" section with subtitle, compact history above the current song, player controls pinned at bottom.
 // User 00:18: pills are repeat, ∞ autoplay, AutoMix (NO shuffle pill). User 00:20: row art = the song's own cover (Art does that).
 // Sizes/fonts measured off the 384pt-wide video (±2-3pt). Uncompiled - the builder's CI is the first compile.
+// 0.5.47 round (user 07:00): the list scrolls under the pinned controls with a soft fade (was a hard dark edge, "הפס השחור"),
+// bottom content margin frees the cut row ("שורה שלישית חתוכה"), and both bars respect the safe areas.
 
 private struct AviQueueScrollKey: PreferenceKey {
     static var defaultValue: CGFloat = 1000
@@ -53,9 +55,14 @@ struct QueueView: View {
     var body: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
-                topBar
-                list
-                bottomControls(geo)
+                topBar.padding(.top, geo.safeAreaInsets.top)   // G67-fix: the chevron clears the status bar
+                // G67-fix (user 07:00: "הפס השחור", "שורה שלישית חתוכה"): the list now scrolls UNDER the pinned
+                // controls (bottom content margin keeps every row fully clearable), and the pinned block fades in
+                // with a soft gradient instead of ending the list at a hard dark edge.
+                ZStack(alignment: .bottom) {
+                    list
+                    bottomControls(geo)
+                }
             }
         }
         .background { bg }
@@ -253,6 +260,7 @@ struct QueueView: View {
             .scrollContentBackground(.hidden)
             .environment(\.editMode, .constant(.active))   // drag handles always visible, like Apple (G45)
             .coordinateSpace(name: "qscroll")
+            .contentMargins(.bottom, 232, for: .scrollContent)   // G67-fix: rows scroll fully clear of the pinned controls (ESTIMATE height 232 = controls ~200 + breathing)
             .onPreferenceChange(AviQueueScrollKey.self) { currentY = $0 }
             .onAppear { proxy.scrollTo("qCurrent", anchor: .top) }   // ESTIMATE: lands the current row at the top; history waits above
         }
@@ -300,6 +308,15 @@ struct QueueView: View {
                 }.frame(maxWidth: .infinity)
             }.padding(.horizontal, geo.size.width * 0.06).foregroundStyle(Color.white).environment(\.layoutDirection, .leftToRight)
             Spacer(minLength: 10)
+        }
+        .padding(.bottom, geo.safeAreaInsets.bottom)   // G67-fix: the controls clear the home indicator
+        .background {   // G67-fix: soft fade over the rows scrolling underneath - no hard dark boundary ("הפס השחור")
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black.opacity(0.45), location: 0.35),
+                .init(color: .black.opacity(0.62), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea(edges: .bottom)
         }
     }
 
