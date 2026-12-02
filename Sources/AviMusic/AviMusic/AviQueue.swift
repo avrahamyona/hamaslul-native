@@ -54,16 +54,16 @@ struct QueueView: View {
 
     var body: some View {
         GeometryReader { geo in
+            // 0.5.47-fix (CI screenshot s0547-queue): the ZStack-in-VStack from the first 0.5.47 round broke the layout
+            // (the List did not take the full height and the controls landed mid-screen over the rows). Back to the
+            // proven 0.5.45 structure: topBar + greedy list in a plain VStack. The pinned controls ride as a bottom
+            // OVERLAY instead, which never disturbs the VStack's layout, and the list's bottom content margin lets
+            // every row scroll fully clear of them ("שורה שלישית חתוכה") with a soft fade ("הפס השחור").
             VStack(spacing: 0) {
-                topBar.padding(.top, geo.safeAreaInsets.top)   // G67-fix: the chevron clears the status bar
-                // G67-fix (user 07:00: "הפס השחור", "שורה שלישית חתוכה"): the list now scrolls UNDER the pinned
-                // controls (bottom content margin keeps every row fully clearable), and the pinned block fades in
-                // with a soft gradient instead of ending the list at a hard dark edge.
-                ZStack(alignment: .bottom) {
-                    list
-                    bottomControls(geo)
-                }
+                topBar.padding(.top, geo.safeAreaInsets.top)   // the chevron clears the status bar
+                list
             }
+            .overlay(alignment: .bottom) { bottomControls(geo) }
         }
         .background { bg }
         .onAppear { if let t = m.current { tint.load(t) } }
