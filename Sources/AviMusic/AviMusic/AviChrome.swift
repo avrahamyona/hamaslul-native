@@ -6,8 +6,9 @@ import SwiftUI
 // Uncompiled. Sizes are estimates read from the mock.
 
 // Shared by the expanded bar and the collapsed orb (G77).
+// G85 (user 17:39, via main): the "חדש" tab is removed (tab ids keep their numbers - only 1 is gone).
 let aviTabItems: [(Int, String, String)] = [
-    (0, "עמוד הבית", "house.fill"), (1, "חדש", "square.grid.2x2.fill"), (2, "פודקאסטים", "mic.fill"),
+    (0, "עמוד הבית", "house.fill"), (2, "פודקאסטים", "mic.fill"),
     (3, "ספריה", "music.note.list"), (4, "חיפוש", "magnifyingglass")]
 
 struct AviFloatingTabBar: View {
