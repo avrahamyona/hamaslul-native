@@ -34,6 +34,9 @@ struct LauncherView: View {
             } else if shot == "queue" {
                 // CI only: the queue page with a sample queue (G63).
                 AviQueueShot().environmentObject(avi).environment(\.layoutDirection, .rightToLeft)
+            } else if shot == "search" {
+                // CI only: the search page (G69 custom field).
+                NavigationStack { AviSearchB() }.environmentObject(AviChromeState()).environmentObject(avi).environment(\.layoutDirection, .rightToLeft)
             } else if shot == "menu" {
                 // Static replica of the G5 TrackRow menu items: a Menu cannot be forced open
                 // without a tap, so this lists the same labels/icons for visual verification only.
