@@ -1,0 +1,6 @@
+runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-5 devicetype=com.apple.CoreSimulator.SimDeviceType.iPhone-17
+An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=3):
+Simulator device failed to terminate app.hamaslul.sheli.
+Underlying error (domain=NSPOSIXErrorDomain, code=3):
+	The request to terminate "app.hamaslul.sheli" failed. found nothing to terminate
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-avi-error.png

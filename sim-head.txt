@@ -1,0 +1,40 @@
+runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-5 devicetype=com.apple.CoreSimulator.SimDeviceType.iPhone-17
+	Finished
+install rc=0
+An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=3):
+Simulator device failed to terminate app.hamaslul.sheli.
+found nothing to terminate
+Underlying error (domain=NSPOSIXErrorDomain, code=3):
+	The request to terminate "app.hamaslul.sheli" failed. found nothing to terminate
+	found nothing to terminate
+app.hamaslul.sheli: 13750
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-home.png
+app.hamaslul.sheli: 14260
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-tiles.png
+app.hamaslul.sheli: 15347
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-fit.png
+app.hamaslul.sheli: 16317
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-social.png
+app.hamaslul.sheli: 17033
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-more.png
+app.hamaslul.sheli: 18180
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-avi-home.png
+app.hamaslul.sheli: 18665
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/hamaslul-native/hamaslul-native/screenshot-avi-browse.png
+app.hamaslul.sheli: 19021
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 26CE7B0C-B566-4E5C-B87B-3898A7D9B616 (screenID: 1, name: LCD)
