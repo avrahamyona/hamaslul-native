@@ -114,9 +114,13 @@ struct AviDrift: ViewModifier {
     @State private var drift = false
     @Environment(\.accessibilityReduceMotion) private var reduce
     func body(content: Content) -> some View {
+        // G72 (user 8:10, fav-artists + search-artist circles): when the drift is OFF the modifier must be the
+        // identity - it used to sit at offset (-6, -3) with no compensating scale, so round artist photos were
+        // drawn shifted and came out with cut corners. While ON, the scale stays above 1 so the pan never exposes an edge.
+        let on = active && !reduce
         content
-            .scaleEffect(drift && active && !reduce ? 1.08 : 1.0)
-            .offset(x: drift && active && !reduce ? 6 : -6, y: drift && active && !reduce ? 3 : -3)
+            .scaleEffect(on ? (drift ? 1.12 : 1.08) : 1.0)
+            .offset(x: on ? (drift ? 5 : -5) : 0, y: on ? (drift ? 2.5 : -2.5) : 0)
             .animation(.easeInOut(duration: 20).repeatForever(autoreverses: true), value: drift)
             .onAppear { drift = true }
     }
