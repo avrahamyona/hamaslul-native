@@ -307,8 +307,9 @@ struct QueueView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }.frame(maxWidth: .infinity)
             }.padding(.horizontal, geo.size.width * 0.06).foregroundStyle(Color.white).environment(\.layoutDirection, .leftToRight)
-            Spacer(minLength: 10)
+            Spacer().frame(height: 10)   // 0.5.48-fix: FIXED height - a flexible Spacer let the overlay take the full screen height and scattered the controls (builder's diagnosis, CI screenshot s0548-queue)
         }
+        .fixedSize(horizontal: false, vertical: true)   // the overlay pins this block at its ideal height, bottom-aligned
         .padding(.bottom, geo.safeAreaInsets.bottom)   // G67-fix: the controls clear the home indicator
         .background {   // G67-fix: soft fade over the rows scrolling underneath - no hard dark boundary ("הפס השחור")
             LinearGradient(stops: [
