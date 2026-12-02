@@ -111,6 +111,27 @@ final class AviModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: .aviPodStarted, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in if self?.isPlaying == true { self?.toggle() } }
         }
+        // G99c (user 19:12/19:19, via main; mid-session silence): iOS pauses the player BEHIND the app's back -
+        // a call/Siri/alarm interruption or headphones unplugged - and nothing here knew. isPlaying kept saying
+        // true, so the next tap ran the PAUSE branch (literally nothing happened) and the tap after that played
+        // into a deactivated session. These observers keep the flag honest. No auto-resume: the next play tap
+        // re-asserts the session (configureSession in toggle, G99) and reloads a dead item (G99b).
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in
+                guard let self, AviAudio.owner == .music else { return }
+                guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      AVAudioSession.InterruptionType(rawValue: raw) == .began, self.isPlaying else { return }
+                self.player.pause(); self.isPlaying = false; self.updateNowPlayingTime()
+            }
+        }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in
+                guard let self, AviAudio.owner == .music else { return }
+                guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                      AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable, self.isPlaying else { return }
+                self.player.pause(); self.isPlaying = false; self.updateNowPlayingTime()
+            }
+        }
         installTimeObserver()
         restoreResumeIfNeeded()   // app.js: cold-start resume - the saved point waits paused, tap to continue
     }
@@ -483,6 +504,19 @@ final class AviModel: ObservableObject {
             AviAudio.owner = .music
             configureSession()   // G99: same re-assert on resume (the restored cold-start song plays through here)
             resumedFromColdStart = false
+            // G99b (user 19:12, via main; mic ruled out): the silent dead end. When the retry chain gave up
+            // (or a restored cold-start song failed), the player keeps a FAILED/nil item and a bare play() on it
+            // does NOTHING - no observer fires, no error shows (G65), the song just sits there. A manual play on
+            // a dead item now RELOADS the same song from the same second with a FRESH retry chain (never another
+            // song, G51; the pauseAfterLoad position is preserved through resumeAt).
+            if let t = current, player.currentItem == nil || player.currentItem?.status == .failed {
+                retries = 0; altAttempts = 0; altList = nil   // a user-initiated play gets the full chain again
+                resumeAt = position > 2 ? position : nil
+                midRecoveries = 0
+                loading = true
+                load(t)   // load() seeks to resumeAt and plays when ready
+                return
+            }
             NotificationCenter.default.post(name: .aviMusicStarted, object: nil)
             player.play()
         }
