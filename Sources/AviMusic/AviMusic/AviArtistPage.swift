@@ -79,7 +79,22 @@ struct ArtistView: View {
                     }.padding(.bottom, 10)
                 }.frame(maxWidth: .infinity).frame(height: 560).clipped()
 
-                if !loaded { ProgressView().tint(.white).frame(maxWidth: .infinity) }
+                if !loaded {
+                    // G74ב: skeleton placeholders while the first load is in flight - gray blocks instead of a spinner
+                    VStack(spacing: 14) {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08)).frame(height: 108).padding(.horizontal, 16)
+                        ForEach(0..<4, id: \.self) { _ in
+                            HStack(spacing: 12) {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.08)).frame(width: 48, height: 48)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.08)).frame(width: 170, height: 12)
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.06)).frame(width: 110, height: 10)
+                                }
+                                Spacer()
+                            }.padding(.horizontal, 20)
+                        }
+                    }
+                }
 
                 if let l = latest {
                     NavigationLink(value: l) {
@@ -170,17 +185,34 @@ struct ArtistView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { if let c = await AviCoverColor.color(for: heroURL) { var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, al: CGFloat = 0; UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &al); tint = Color(red: r * 0.28, green: g * 0.28, blue: b * 0.28) } }
-        // G57: four independent loads (the old single task made top songs, similar artists and the spinner wait for the slow Piped search chain).
-        .task {   // releases (worker) -> albums show at once, then top songs
-            releases = await AviAPI.releases(artist.id)
-            loaded = true
-            top = await AviTopSongs.topSongs(artistId: artist.id, releases: releases)
+        // G57: independent loads (the old single task made top songs, similar artists and the spinner wait for the slow Piped search chain).
+        // G74א: a cached page (24h) renders instantly; the loaders below refresh each slice quietly and never blank
+        // a cached section on a network failure. G74ג: the play button and "שירים מובילים" run on the fallback list
+        // the moment it lands (or instantly from cache) and swap to the real top songs silently when they are ready.
+        .task {   // cached page first - instant re-entry
+            if let c = AviAPI.cachedArtistPage(artist.id) {
+                if releases.isEmpty { releases = c.releases }
+                if similar.isEmpty { similar = c.similar }
+                if songs.isEmpty { songs = c.songs }
+                loaded = true
+            }
         }
-        .task { similar = await AviAPI.similarArtists(artist.id) }
+        .task {   // releases (worker) -> albums show at once, then top songs
+            let r = await AviAPI.releases(artist.id)
+            if !r.isEmpty { releases = r; AviAPI.cacheArtistPageSlice(artist.id, releases: r) }
+            loaded = true
+            let t = await AviTopSongs.topSongs(artistId: artist.id, releases: releases)
+            if !t.isEmpty { top = t }
+        }
+        .task {
+            let s = await AviAPI.similarArtists(artist.id)
+            if !s.isEmpty { similar = s; AviAPI.cacheArtistPageSlice(artist.id, similar: s) }
+        }
         .task {   // Piped search: only the fallback list for the play button
             let all = await AviAPI.search(artist.name)
             let key = AviAPI.norm(artist.name)
-            songs = all.filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }
+            let f = all.filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }
+            if !f.isEmpty { songs = f; AviAPI.cacheArtistPageSlice(artist.id, songs: f) }
         }
     }
 }
