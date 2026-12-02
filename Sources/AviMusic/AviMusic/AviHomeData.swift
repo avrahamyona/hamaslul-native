@@ -277,11 +277,13 @@ struct AviReplayRow: View {
     var body: some View {
         if tracks.count >= 5 {
             VStack(alignment: .leading, spacing: 12) {
-                AviLinkHeader(title: "Replay", items: [replayItem])   // G82 (user 17:36): English, like Apple. The summary square waits for his design - do not touch it.
+                AviLinkHeader(title: "Replay", items: [replayItem])   // G82 (user 17:36): English, like Apple
+                // G83 (user 17:38, via main, spec video): two orange Replay cards - the year card (minutes +
+                // top artists) and the current-month card - each opening AviReplayPage at its period.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 13) {
-                        NavigationLink { AviItemListPage(item: replayItem).aviZoomDestination(id: "mix-\(replayItem.id)") } label: { AviBigCard(item: replayItem).aviZoomSource(id: "mix-\(replayItem.id)") }.buttonStyle(.aviPress)   // G61 zoom
-                        AviListenSummaryCard()
+                        NavigationLink { AviReplayPage(year: AviReplayData.thisYear, month: nil) } label: { AviReplayHomeCard(month: nil) }.buttonStyle(.aviPress)
+                        NavigationLink { AviReplayPage(year: AviReplayData.thisYear, month: AviReplayData.thisMonth) } label: { AviReplayHomeCard(month: AviReplayData.thisMonth) }.buttonStyle(.aviPress)
                     }.padding(.horizontal, 20)
                 }
             }.aviFadeIn()
@@ -289,47 +291,324 @@ struct AviReplayRow: View {
     }
 }
 
-// G72 item 3: listening-summary square - total listening time, top artist and top song from THIS phone's stats (all months).
-// Information card (no tap action); living gradient per his G62 conditions, static under Reduce Motion.
-struct AviListenSummaryCard: View {
-    @ObservedObject private var stats = AviStats.shared
-    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76: frozen per slot; live stats are the fallback before the first snapshot
-    private var totalSeconds: Double {
-        if !freeze.snap.slot.isEmpty { return freeze.snap.songs.reduce(0) { $0 + $1.seconds } }
-        return stats.songs.values.reduce(0) { a, m in a + m.values.reduce(0) { $0 + $1.seconds } }
+// G83: Replay period math over this phone's own stats (AviStats per-month buckets, a song counts after 30 s).
+@MainActor enum AviReplayData {
+    static var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Jerusalem")!; return c }
+    static var thisYear: Int { cal.component(.year, from: Date()) }
+    static var thisMonth: Int { cal.component(.month, from: Date()) }
+    static let monthNames = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"]
+    static let monthShort = ["ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳", "נוב׳", "דצמ׳"]
+
+    static func keys(year: Int, month: Int?) -> [String] {
+        if let month { return [String(format: "%04d-%02d", year, month)] }
+        return (1...12).map { String(format: "%04d-%02d", year, $0) }
     }
-    private var topArtist: String? {
-        if !freeze.snap.slot.isEmpty { return freeze.snap.artistTotals.max { $0.value < $1.value }?.key }
+    static func seconds(year: Int, month: Int?) -> Double {
+        keys(year: year, month: month).reduce(0) { $0 + (AviStats.shared.songs[$1]?.values.reduce(0) { $0 + $1.seconds } ?? 0) }
+    }
+    static func minutes(year: Int, month: Int?) -> Int { Int(seconds(year: year, month: month) / 60) }
+    static func topArtists(year: Int, month: Int?, limit: Int = 10) -> [(String, Double)] {
         var t: [String: Double] = [:]
-        for (_, m) in stats.artists { for (a, s) in m { t[a, default: 0] += s } }
-        return t.max { $0.value < $1.value }?.key
+        for k in keys(year: year, month: month) { for (a, s) in AviStats.shared.artists[k] ?? [:] { t[a, default: 0] += s } }
+        return t.sorted { $0.value > $1.value }.prefix(limit).map { ($0.key, $0.value) }
     }
-    private var topSong: (String, Int)? {
-        if !freeze.snap.slot.isEmpty { return freeze.snap.songs.max { $0.plays < $1.plays }.map { ($0.title, $0.plays) } }
-        var agg: [String: (String, Int)] = [:]
-        for (_, m) in stats.songs { for (id, s) in m { let x = agg[id] ?? (s.title, 0); agg[id] = (x.0, x.1 + s.plays) } }
-        return agg.max { $0.value.1 < $1.value.1 }.map { ($0.value.0, $0.value.1) }
+    static func topSongs(year: Int, month: Int?, limit: Int = 10) -> [(String, AviStats.SongStat)] {
+        var agg: [String: AviStats.SongStat] = [:]
+        for k in keys(year: year, month: month) { for (id, s) in AviStats.shared.songs[k] ?? [:] {
+            var x = agg[id] ?? AviStats.SongStat(title: s.title, artist: s.artist, seconds: 0, plays: 0); x.seconds += s.seconds; x.plays += s.plays; agg[id] = x } }
+        return agg.sorted { $0.value.plays != $1.value.plays ? $0.value.plays > $1.value.plays : $0.value.seconds > $1.value.seconds }.prefix(limit).map { ($0.key, $0.value) }
     }
-    private var timeText: String {
-        let h = totalSeconds / 3600
-        return h >= 1 ? String(format: "%.0f", h) + " שעות" : "\(Int(totalSeconds / 60)) דקות"
+    static var years: [Int] {
+        var s = Set([thisYear])
+        for k in AviStats.shared.songs.keys { if let y = Int(k.prefix(4)) { s.insert(y) } }
+        for k in AviStats.shared.days.keys { if let y = Int(k.prefix(4)) { s.insert(y) } }
+        return s.sorted(by: >)
     }
+    static func periodName(year: Int, month: Int?) -> String { month.map { "\(monthNames[$0 - 1]) \(year)" } ?? "שנת \(year)" }
+}
+
+// G83 (spec video): one orange Replay card on home. Year card: "Replay" label, huge minutes with ׳, the
+// period's top artists at the bottom. Month card: "ה-Replay שלך ל<חודש> כבר כאן" + a status line.
+struct AviReplayHomeCard: View {
+    let month: Int?        // nil = the whole year
+    @ObservedObject private var stats = AviStats.shared
+    private var year: Int { AviReplayData.thisYear }
     var body: some View {
-        let hue = [Color(hex: 0x1E9A9A), Color(hex: 0x2E7BD9)]
+        let minutes = AviReplayData.minutes(year: year, month: month)
+        let artists = AviReplayData.topArtists(year: year, month: month, limit: 6).map { $0.0 }
         ZStack {
-            LinearGradient(colors: hue, startPoint: .topLeading, endPoint: .bottomTrailing)
-            AviLivingBlobs(hue: hue, seed: 5)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("סיכום האזנה").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+            LinearGradient(colors: [Color(hex: 0xF2561D), Color(hex: 0xFAA63A)], startPoint: .top, endPoint: .bottom)   // ESTIMATE of the video's orange gradient
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Replay").font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.95))
                 Spacer()
-                Text(timeText).font(.system(size: 34, weight: .bold)).foregroundStyle(.white)
-                if let a = topArtist { Text("אמן מוביל: \(a)").font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(1) }
-                if let s = topSong { Text("שיר מוביל: \(s.0) · \(s.1) השמעות").font(.system(size: 14)).foregroundStyle(.white.opacity(0.85)).lineLimit(2) }
+                if let month {
+                    Text("ה-Replay שלך ל\(AviReplayData.monthNames[month - 1]) כבר כאן")
+                        .font(.system(size: 24, weight: .bold)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    Spacer().frame(height: 8)
+                    Text(minutes > 0 ? "\(minutes.formatted()) דקות עד כה" : "עוד אין האזנה בתקופה הזו")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.9)).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("\(minutes.formatted())'").font(.system(size: 64, weight: .bold)).foregroundStyle(.white)
+                    Spacer().frame(height: 6)
+                    Text(artists.joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(.white.opacity(0.9)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 238, height: 318).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .frame(width: 165, height: 250).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))   // ESTIMATE size read from the video
     }
 }
+
+// G83 (spec video): the Replay page. Year pill + month chips over this phone's stats; an empty period shows
+// the video's empty state; otherwise a minutes headline, numbered top-artist photo cards and top-song rows,
+// milestone rings, and a listen-again banner. Share = a text summary (the video's toolbar share icon).
+// NOT in the video's data we can build: top ALBUMS (no album listening stats exist) - omitted, reported.
+struct AviReplayPage: View {
+    @EnvironmentObject var m: AviModel
+    @EnvironmentObject private var chrome: AviChromeState
+    @ObservedObject private var stats = AviStats.shared
+    @State var year: Int
+    @State var month: Int?
+    init(year: Int, month: Int?) { _year = State(initialValue: year); _month = State(initialValue: month) }
+
+    private var minutes: Int { AviReplayData.minutes(year: year, month: month) }
+    private var artists: [(String, Double)] { AviReplayData.topArtists(year: year, month: month) }
+    private var songs: [(String, AviStats.SongStat)] { AviReplayData.topSongs(year: year, month: month) }
+    private var tracks: [AviTrack] { songs.map { AviTrack(id: $0.0, title: $0.1.title, artist: $0.1.artist) } }
+    private var shareText: String {
+        "ה-Replay שלי בחיים שלי: \(minutes.formatted()) דקות ב\(AviReplayData.periodName(year: year, month: month))" + (artists.first.map { " · האמן המוביל: \($0.0)" } ?? "")
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                AviScrollProbe()
+                controls
+                if minutes <= 0 && songs.isEmpty { emptyState } else {
+                    headline
+                    artistSection
+                    songSection
+                    milestones
+                    listenAgain
+                }
+            }.padding(.bottom, 110)
+        }
+        .background(ZStack { Color.black; RadialGradient(colors: [Color(hex: 0xF2561D).opacity(0.4), .clear], center: .topLeading, startRadius: 10, endRadius: 360) }.ignoresSafeArea())   // the video's orange glow
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { ShareLink(item: shareText) { Image(systemName: "square.and.arrow.up") } } }
+        .aviTracksScroll(chrome)
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Replay").font(.system(size: 34, weight: .bold)).foregroundStyle(.white)
+            Menu {
+                ForEach(AviReplayData.years, id: \.self) { y in Button("\(y)") { year = y } }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("\(year)").font(.system(size: 15, weight: .bold))
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+                }.foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7).background(aviRed, in: Capsule())
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    chip(title: "\(year)", selected: month == nil) { month = nil }
+                    ForEach(1...12, id: \.self) { mo in chip(title: AviReplayData.monthShort[mo - 1], selected: month == mo) { month = mo } }
+                }.padding(.horizontal, 20)
+            }.padding(.horizontal, -20)
+        }.padding(.horizontal, 20).padding(.top, 4)
+    }
+    private func chip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 14, weight: selected ? .bold : .medium))
+                .foregroundStyle(selected ? .white : .white.opacity(0.75))
+                .padding(.horizontal, 13).padding(.vertical, 7)
+                .background(selected ? aviRed : Color.white.opacity(0.14), in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    private var emptyState: some View {   // the video's empty state, verbatim text
+        VStack(spacing: 14) {
+            Spacer(minLength: 40)
+            Image(systemName: "chart.bar.fill").font(.system(size: 44)).foregroundStyle(aviRed)
+            Text("אין האזנה בתקופה הזו").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+            Text("שיר נספר אחרי 30 שניות האזנה. ככל שתשמע, כאן יופיעו הדקות, האומנים והשירים המובילים שלך.")
+                .font(.system(size: 15)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center).padding(.horizontal, 40)
+            Spacer(minLength: 40)
+        }.frame(maxWidth: .infinity)
+    }
+
+    private var headline: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(minutes.formatted()) דקות").font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
+            Text(AviReplayData.periodName(year: year, month: month)).font(.system(size: 16)).foregroundStyle(.white.opacity(0.7))
+        }.padding(.horizontal, 20)
+    }
+
+    private var artistSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("האומנים המובילים שלך").font(.system(size: 20, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(Array(artists.enumerated()), id: \.offset) { i, a in
+                        AviReplayArtistCard(rank: i + 1, name: a.0, minutes: Int(a.1 / 60))
+                    }
+                }.padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private var songSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("השירים המובילים שלך").font(.system(size: 20, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 20).padding(.bottom, 10)
+            ForEach(Array(songs.enumerated()), id: \.element.0) { i, s in
+                let t = AviTrack(id: s.0, title: s.1.title, artist: s.1.artist)
+                VStack(spacing: 0) {
+                    Button { m.play(t, in: tracks) } label: {
+                        HStack(spacing: 12) {
+                            Text("\(i + 1)").font(.system(size: 16)).foregroundStyle(.white.opacity(0.6)).frame(width: 24)
+                            Art(t: t, size: 48).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.1.title).font(.system(size: 16)).foregroundStyle(.white).lineLimit(1)
+                                Text("\(s.1.artist) · \(s.1.plays) השמעות").font(.system(size: 13)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if i < songs.count - 1 { Rectangle().fill(Color.white.opacity(0.15)).frame(height: 0.5).padding(.leading, 16).padding(.vertical, 6) }
+                }.padding(.horizontal, 20)
+            }
+        }
+    }
+
+    // "אבני הדרך שלך" (the video's gradient rings). Minutes milestones get an exact date from the daily buckets
+    // (AviStats.days); the artist milestone's date is the 1st of the crossing month (ESTIMATE - artists are
+    // stored per month, not per day). Shown: the highest crossed milestone of each kind, like the video.
+    struct MilestoneRing { let number: String; let label: String; let date: Date? }   // internal: AviMilestoneRing (file scope) takes one
+    private func milestoneRings() -> [MilestoneRing] {
+        var out: [MilestoneRing] = []
+        let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"; df.locale = Locale(identifier: "en_US_POSIX")
+        let days = stats.days.compactMap { k, v -> (Date, Double)? in df.date(from: k).map { ($0, v) } }.sorted { $0.0 < $1.0 }
+        var cum = 0.0; var ti = 0; var crossed: (Int, Date)?
+        let thresholds = [100, 250, 500, 1000, 2500, 5000, 10000, 25000]
+        for (d, s) in days {
+            cum += s
+            while ti < thresholds.count && cum >= Double(thresholds[ti]) * 60 { crossed = (thresholds[ti], d); ti += 1 }
+        }
+        if let c = crossed { out.append(MilestoneRing(number: c.0.formatted(), label: "דקות האזנה", date: c.1)) }
+        var firstSeen: [String: String] = [:]   // artist -> first yyyy-MM it appears in
+        for (k, months) in stats.artists { for a in months.keys { firstSeen[a] = min(firstSeen[a] ?? k, k) } }
+        let aThresholds = [10, 25, 50, 100, 250, 500]
+        if let t = aThresholds.last(where: { firstSeen.count >= $0 }) {
+            let firsts = firstSeen.values.sorted()
+            out.append(MilestoneRing(number: t.formatted(), label: "אומנים שונים", date: df.date(from: firsts[t - 1] + "-01")))
+        }
+        return out
+    }
+    private var milestones: some View {
+        let rings = milestoneRings()
+        return Group {
+            if !rings.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("אבני הדרך שלך").font(.system(size: 20, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 20)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 16) { ForEach(rings, id: \.label) { r in AviMilestoneRing(ring: r) } }.padding(.horizontal, 20)
+                    }
+                }
+            }
+        }
+    }
+
+    private var listenAgain: some View {
+        Button { if let f = tracks.first { m.play(f, in: tracks) } } label: {
+            ZStack {
+                LinearGradient(colors: [Color(hex: 0xF2561D), Color(hex: 0xFAA63A)], startPoint: .leading, endPoint: .trailing)
+                HStack {
+                    Text("להאזין שוב לשירים המובילים של \(AviReplayData.periodName(year: year, month: month))").font(.system(size: 16, weight: .bold)).foregroundStyle(.white).lineLimit(2)
+                    Spacer()
+                    Image(systemName: "play.fill").font(.system(size: 18)).foregroundStyle(.white)
+                }.padding(16)
+            }.frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }.buttonStyle(.aviPress).padding(.horizontal, 20)
+    }
+}
+
+// The video's milestone ring: rainbow angular-gradient stroke, number inside, label + date below.
+private struct AviMilestoneRing: View {
+    let ring: AviReplayPage.MilestoneRing
+    private static let df: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "he_IL"); f.dateFormat = "d 'ב'MMMM yyyy"; return f }()
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Circle().stroke(AngularGradient(colors: [Color(hex: 0xFA2D48), .orange, .yellow, .green, .blue, .purple, Color(hex: 0xFA2D48)], center: .center), lineWidth: 10)
+                Text(ring.number).font(.system(size: 24, weight: .bold)).foregroundStyle(.white)
+            }.frame(width: 110, height: 110)
+            Text(ring.label).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+            if let d = ring.date { Text("הושמע בתאריך \(Self.df.string(from: d))").font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)) }
+        }
+    }
+}
+
+// A numbered top-artist card (the video's האומנים המובילים): photo, big rank + name on top, minutes at the
+// bottom; taps open the artist page (resolved async - same path as the G81 recommendation rows).
+private struct AviReplayArtistCard: View {
+    let rank: Int
+    let name: String
+    let minutes: Int
+    @ObservedObject private var photos = AviArtistPhotos.shared
+    @State private var artist: AviArtist?
+    var body: some View {
+        let card = ZStack(alignment: .topLeading) {
+            Cover(url: photos.url(name), size: 190).frame(width: 150, height: 190).clipped()
+            LinearGradient(colors: [.black.opacity(0.35), .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(rank)").font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
+                    Text(name).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(2)
+                }.padding(10)
+                Spacer()
+                Text("\(minutes.formatted()) דקות").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.95)).padding(10)
+            }
+        }
+        .frame(width: 150, height: 190).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onAppear { AviArtistPhotos.shared.load(name) }
+        .task { if artist == nil { artist = await AviHomeSeeds.artist(name) } }
+        return Group {
+            if let artist { NavigationLink(value: artist) { card }.buttonStyle(.aviPress) } else { card }
+        }
+    }
+}
+
+// G86 (user 17:40, via main): "פופולרי" - the 10 most popular songs now. Source: YouTube trends in Israel via
+// the free Piped /trending endpoint (the same hosts as search; no account). Honesty: trending is a rolling
+// "these days" window, not a precise calendar month. Frozen per G76 slot with the rest of the home.
+struct AviPopularRow: View {
+    @EnvironmentObject var m: AviModel
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared
+    var body: some View {
+        let tracks = Array(freeze.snap.popular.prefix(10))
+        if tracks.count >= 6 {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("פופולרי").font(.system(size: 22, weight: .bold)).padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(tracks) { t in
+                            Button { m.play(t, in: tracks) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Art(t: t, size: 140, drift: true).frame(width: 140, height: 140).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    Text(t.title).font(.system(size: 14)).lineLimit(1).frame(width: 140, alignment: .leading)
+                                    Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading)
+                                }
+                            }.buttonStyle(.aviPress)
+                        }
+                    }.padding(.horizontal, 20).scrollTargetLayout()
+                }.scrollTargetBehavior(.viewAligned)
+            }.aviFadeIn()
+        }
+    }
+}
+
+// G72 item 3's listening-summary square was REPLACED by the G83 Replay cards + page (his spec video, 17:38).
 
 // G80 (user 17:34, via main): rows of recommended SONGS in the style of what he hears - the seeds vary per slot
 // (not a fixed artist), and the lists refresh only at the G76 slot points (they live in the frozen snapshot).
@@ -419,7 +698,9 @@ enum AviQueryRows {
             ("לפני השינה", "שירים שקטים", "שירים רגועים לפני השינה"),
             ("ריכוז ועבודה", "מוזיקה שקטה", "מוזיקה שקטה לריכוז עבודה"),
             ("שבת ונשמה", "שירי שבת", "שירי שבת נשמה")]
-        let h = Calendar.current.component(.hour, from: Date())
+        // G76 q2 (user "מאשר" 17:48, via main): the mood row freezes per slot like every home row - the
+        // leading tile follows the slot anchor hour (06/15/18), not the live clock.
+        let h = AviHomeSlot.anchorHour
         let lead = h >= 5 && h < 11 ? 0 : h >= 11 && h < 17 ? 2 : h >= 17 && h < 22 ? 4 : 6
         return (Array(base[lead...]) + Array(base[..<lead])).map { AviShelfItem(title: $0.0, artists: [$0.1], hue: aviRowPalette[0], query: $0.2) }
     }
