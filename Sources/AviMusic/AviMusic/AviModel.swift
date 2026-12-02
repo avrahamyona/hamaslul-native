@@ -35,6 +35,7 @@ extension Notification.Name {
     static let aviMusicStarted = Notification.Name("aviMusicStarted")
     static let aviOpenSearch = Notification.Name("aviOpenSearch")   // G63: "הוספת שירים לתור" asks the root for the search tab
     static let aviFocusSearchField = Notification.Name("aviFocusSearchField")   // G77: a second tap on the search tab focuses the field
+    static let aviOpenDest = Notification.Name("aviOpenDest")   // G94: close the full player, THEN open the artist/album page (no window-in-window)
     static let aviPodStarted = Notification.Name("aviPodStarted")
 }
 
@@ -86,6 +87,7 @@ final class AviModel: ObservableObject {
     private var statusObs: NSKeyValueObservation?
     private var retries = 0
     var pauseAfterLoad: Double?   // cold-start resume: AviResume.swift arms this before load(); internal (not private) so the extension can set it
+    @Published var resumedFromColdStart = false   // G97 (user 19:10, via main): a restored session waits for an explicit "continue" - the home banner clears this
     private var altList: [AviTrack]?   // source-health.js: nil = not searched yet, [] = searched/in flight, non-empty = alternates to try
     private var altAttempts = 0
     private var resumeAt: Double?     // G51: same song, same position after a mid-song break
@@ -309,6 +311,8 @@ final class AviModel: ObservableObject {
 
     private func start() {
         guard let t = current else { return }
+        configureSession()   // G99: re-assert .playback on EVERY play - the G90 voice search (or any future path) can hijack the session and kill playback silently
+        resumedFromColdStart = false   // G97: a real play ends the restored state
         cancelMix()   // G63: any new song cancels a crossfade in flight
         retries = 0
         midRecoveries = 0
@@ -477,6 +481,8 @@ final class AviModel: ObservableObject {
         cancelMix(advanceIfEnded: !isPlaying)   // G63: resuming into an item that ended mid-mix advances instead of sitting silent
         if isPlaying { player.pause() } else {
             AviAudio.owner = .music
+            configureSession()   // G99: same re-assert on resume (the restored cold-start song plays through here)
+            resumedFromColdStart = false
             NotificationCenter.default.post(name: .aviMusicStarted, object: nil)
             player.play()
         }
