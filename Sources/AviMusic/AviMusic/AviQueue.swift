@@ -243,16 +243,16 @@ struct QueueView: View {
                         // G96 (approved mock): NO permanent red delete circles - the drag handles stay always-on,
                         // removal is a destructive SWIPE on the row itself.
                         ForEach(queueRows, id: \.self) { i in queueRow(i) }
-                            .deleteDisabled(true)
                             .onMove { from, to in moveRows(from: from, to: to, map: queueRows) }
+                            .deleteDisabled(true)
                     }
                 }
                 Section { addRow.moveDisabled(true).deleteDisabled(true) }
                 if m.autoplayOn && !autoRows.isEmpty {
                     Section(header: autoplayHeader) {
                         ForEach(autoRows, id: \.self) { i in queueRow(i) }
-                            .deleteDisabled(true)
                             .onMove { from, to in moveRows(from: from, to: to, map: autoRows) }
+                            .deleteDisabled(true)
                     }
                 }
             }
