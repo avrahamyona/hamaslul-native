@@ -14,6 +14,14 @@ private struct AviQueueScrollKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+// G75-fix (CI screenshot s0549-queue): the fixed 232pt bottom margin was an ESTIMATE and fell short of the real
+// controls block, so the last rows ("הוספת שירים לתור", the 0:00 times) slid under the pinned controls. The controls
+// now REPORT their measured height and the list's bottom margin follows it - no estimate anywhere.
+private struct AviQueueControlsHKey: PreferenceKey {
+    static var defaultValue: CGFloat = 232
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 // G63: Apple's AutoMix pill glyph is a toggle-capsule with a knob; no SF Symbol exists for it, so it is drawn.
 struct AviMixGlyph: View {
     var on: Bool
@@ -37,6 +45,7 @@ struct QueueView: View {
     @State private var scrub: Double? = nil
     @State private var barDown = false
     @State private var currentY: CGFloat = 1000
+    @State private var controlsH: CGFloat = 232   // replaced by the controls' MEASURED height on first layout (G75)
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
     private var fg: Color { .white }
@@ -64,6 +73,7 @@ struct QueueView: View {
                 list
             }
             .overlay(alignment: .bottom) { bottomControls(geo) }
+            .onPreferenceChange(AviQueueControlsHKey.self) { controlsH = $0 }   // ancestor of both the list and the overlay, so the measured height reaches the state
         }
         .background { bg }
         .onAppear { if let t = m.current { tint.load(t) } }
@@ -260,7 +270,7 @@ struct QueueView: View {
             .scrollContentBackground(.hidden)
             .environment(\.editMode, .constant(.active))   // drag handles always visible, like Apple (G45)
             .coordinateSpace(name: "qscroll")
-            .contentMargins(.bottom, 232, for: .scrollContent)   // G67-fix: rows scroll fully clear of the pinned controls (ESTIMATE height 232 = controls ~200 + breathing)
+            .contentMargins(.bottom, controlsH + 8, for: .scrollContent)   // G75-fix: MEASURED controls height + 8pt breathing - every row scrolls fully clear (was fixed 232 ESTIMATE, s0549 overlap)
             .onPreferenceChange(AviQueueScrollKey.self) { currentY = $0 }
             .onAppear { proxy.scrollTo("qCurrent", anchor: .top) }   // ESTIMATE: lands the current row at the top; history waits above
         }
@@ -311,6 +321,7 @@ struct QueueView: View {
         }
         .fixedSize(horizontal: false, vertical: true)   // the overlay pins this block at its ideal height, bottom-aligned
         .padding(.bottom, geo.safeAreaInsets.bottom)   // G67-fix: the controls clear the home indicator
+        .background { GeometryReader { p in Color.clear.preference(key: AviQueueControlsHKey.self, value: p.size.height) } }   // G75: report the measured block height (padding included)
         .background {   // G67-fix: soft fade over the rows scrolling underneath - no hard dark boundary ("הפס השחור")
             LinearGradient(stops: [
                 .init(color: .clear, location: 0),
