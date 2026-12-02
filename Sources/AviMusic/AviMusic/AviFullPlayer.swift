@@ -55,7 +55,7 @@ struct FullPlayer: View {
     @State private var showQueue = false
     @State private var showLyrics = false
     @State private var scrub: Double? = nil
-    @State private var dest: AviDest? = nil
+    // G94: no local dest - "מעבר לאומן/לאלבום" posts .aviOpenDest and the ROOT presents the page.
     @State private var artistPop = UserDefaults.standard.string(forKey: "aviShot") == "playerpop"   // CI screenshot only
     @State private var albumSub: String? = nil
     @Environment(\.dismiss) private var dismissPlayer
@@ -79,9 +79,15 @@ struct FullPlayer: View {
             let s = min(1.1, max(0.82, geo.size.height / 844))     // vertical scale vs the 844pt reference
             let side = geo.size.width * 0.876
             VStack(spacing: 0) {
-                Capsule().fill(sub.opacity(0.6)).frame(width: 36, height: 5).padding(.top, 8)
-                    .frame(maxWidth: .infinity).padding(.bottom, 18).contentShape(Rectangle())   // G59: handle area; G66: tap closes (native slide down)
-                    .onTapGesture { dismissPlayer() }   // G66: plain dismiss, the cover animates itself
+                // G98 (user 19:11, via main): the top drag handle rendered too long on device. Split into an
+                // explicit 36x5 grabber (Apple Music's size) over a separate full-width invisible hit strip, so no
+                // modifier chain can stretch the visible bar again. G59/G66: the wide strip is the tap/drag target.
+                Color.clear.frame(maxWidth: .infinity).frame(height: 26).padding(.bottom, 10)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissPlayer() }
+                    .overlay(alignment: .top) {
+                        Capsule().fill(sub.opacity(0.6)).frame(width: 36, height: 5).padding(.top, 8).allowsHitTesting(false)
+                    }
                 if let t = m.current {
                     Spacer().frame(height: 30 * s)
                     ZStack {
@@ -124,7 +130,9 @@ struct FullPlayer: View {
                             // G60 (OBSERVED in Apple frame 1d43f7ad ~9.4 s): glass card ~249x139pt, radius ~30, two rows, no divider; icon on the right, title 17pt white,
                             // subtitle 13pt translucent (album row "Single - <name>", artist row = artist name). Still opens upward (user 22:43).
                             VStack(spacing: 14) {
-                                Button { artistPop = false; Task { if let a = await AviNav.album(for: t) { dest = .album(a) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: {
+                                // G94 (user 19:07, via main): no window-in-window - ask the ROOT to close the
+                                // player and open the album page (same for the artist below).
+                                Button { artistPop = false; Task { if let a = await AviNav.album(for: t) { NotificationCenter.default.post(name: .aviOpenDest, object: AviDest.album(a)) } else { m.flash("לא נמצא אלבום מדויק לשיר") } } } label: {
                                     HStack(spacing: 14) {
                                         Image(systemName: "square.stack").font(.system(size: 22)).frame(width: 30)
                                         VStack(alignment: .leading, spacing: 2) {
@@ -134,7 +142,7 @@ struct FullPlayer: View {
                                         Spacer(minLength: 0)
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(.plain)
-                                Button { artistPop = false; Task { if let a = await AviNav.artist(for: t) { dest = .artist(a) } else { m.flash("לא נמצא אומן מדויק") } } } label: {
+                                Button { artistPop = false; Task { if let a = await AviNav.artist(for: t) { NotificationCenter.default.post(name: .aviOpenDest, object: AviDest.artist(a)) } else { m.flash("לא נמצא אומן מדויק") } } } label: {
                                     HStack(spacing: 14) {
                                         Image(systemName: "music.mic").font(.system(size: 22)).frame(width: 30)
                                         VStack(alignment: .leading, spacing: 2) {
@@ -237,6 +245,5 @@ struct FullPlayer: View {
         .environment(\.colorScheme, .dark)   // G60: always dark, white text
         .fullScreenCover(isPresented: $showQueue) { QueueView() }   // G63: the queue is a page over the player (Apple, OBSERVED ab8bfd06), not a sheet
         .sheet(isPresented: $showLyrics) { LyricsView().presentationDragIndicator(.visible) }
-        .sheet(item: $dest) { AviDestSheet(d: $0) }
     }
 }
