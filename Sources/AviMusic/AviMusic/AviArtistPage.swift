@@ -189,6 +189,10 @@ struct ArtistView: View {
         // G74א: a cached page (24h) renders instantly; the loaders below refresh each slice quietly and never blank
         // a cached section on a network failure. G74ג: the play button and "שירים מובילים" run on the fallback list
         // the moment it lands (or instantly from cache) and swap to the real top songs silently when they are ready.
+        // G88 (user 17:42, via main): on his phone the page stuck on the skeleton with only the fallback songs
+        // showing - the releases await never completed. URLSession's data timer resets on trickled bytes, so a
+        // stalled connection can hold it open indefinitely. Every load now races a clock; a timeout leaves the
+        // section on its cache/empty state and the skeleton ALWAYS clears.
         .task {   // cached page first - instant re-entry
             if let c = AviAPI.cachedArtistPage(artist.id) {
                 if releases.isEmpty { releases = c.releases }
@@ -198,21 +202,29 @@ struct ArtistView: View {
             }
         }
         .task {   // releases (worker) -> albums show at once, then top songs
-            let r = await AviAPI.releases(artist.id)
-            if !r.isEmpty { releases = r; AviAPI.cacheArtistPageSlice(artist.id, releases: r) }
+            if let r = await Self.race(12) { await AviAPI.releases(artist.id) }, !r.isEmpty { releases = r; AviAPI.cacheArtistPageSlice(artist.id, releases: r) }
             loaded = true
-            let t = await AviTopSongs.topSongs(artistId: artist.id, releases: releases)
-            if !t.isEmpty { top = t }
+            if let t = await Self.race(30) { await AviTopSongs.topSongs(artistId: artist.id, releases: releases) }, !t.isEmpty { top = t }
         }
         .task {
-            let s = await AviAPI.similarArtists(artist.id)
-            if !s.isEmpty { similar = s; AviAPI.cacheArtistPageSlice(artist.id, similar: s) }
+            if let s = await Self.race(12) { await AviAPI.similarArtists(artist.id) }, !s.isEmpty { similar = s; AviAPI.cacheArtistPageSlice(artist.id, similar: s) }
         }
         .task {   // Piped search: only the fallback list for the play button
-            let all = await AviAPI.search(artist.name)
+            guard let all = await Self.race(15) { await AviAPI.search(artist.name) } else { return }
             let key = AviAPI.norm(artist.name)
             let f = all.filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }
             if !f.isEmpty { songs = f; AviAPI.cacheArtistPageSlice(artist.id, songs: f) }
+        }
+    }
+
+    // G88: first finisher wins; the clock arm returns nil on a timeout. Bounded so no section can hang the page.
+    private static func race<T: Sendable>(_ seconds: UInt64, _ op: @escaping @Sendable () async -> T) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await op() }
+            group.addTask { try? await Task.sleep(nanoseconds: seconds * 1_000_000_000); return nil }
+            let r = await group.next() ?? nil
+            group.cancelAll()
+            return r
         }
     }
 }
