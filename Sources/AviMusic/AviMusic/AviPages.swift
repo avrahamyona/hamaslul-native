@@ -67,12 +67,31 @@ struct AviSearchB: View {
     @State private var lyricHits: [AviLyricHit] = []
     @State private var lyricQuery = ""
     @State private var filter: AviSearchFilter = .all
+    @FocusState private var fieldFocused: Bool   // G69: the only focus path is an explicit tap on the field
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     AviScrollProbe()
+                    // G69 (user 07:52): custom top field replaces .searchable. Entering the search page must NEVER
+                    // raise the keyboard (the system auto-activated .searchable on tab entry); the field lives at the
+                    // top of the page and focuses only when tapped. Styled like Apple's capsule field.
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(.secondary)
+                        TextField("שירים, אמנים, אלבומים", text: $q)
+                            .focused($fieldFocused)
+                            .submitLabel(.search)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .onSubmit { let s = q.trimmingCharacters(in: .whitespaces); if !s.isEmpty { runSearch(s) } }
+                        if !q.isEmpty {
+                            Button { q = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 9)
+                    .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 16)
                     if !searched { AviSearchHome { s in q = s; runSearch(s) } }
                     if searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -138,9 +157,7 @@ struct AviSearchB: View {
                 }.padding(.bottom, 190)
             }
             .navigationTitle("חיפוש")
-            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "שירים, אמנים, אלבומים")
             .aviTracksScroll(chrome)
-            .onSubmit(of: .search) { let s = q.trimmingCharacters(in: .whitespaces); guard !s.isEmpty else { return }; runSearch(s) }
             .onChange(of: q) { if $0.isEmpty { searched = false; songs = []; artists = []; albums = []; lyricHits = [] } }
             .aviDestinations()
         }
