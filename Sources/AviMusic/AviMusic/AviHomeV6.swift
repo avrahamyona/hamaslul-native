@@ -56,12 +56,48 @@ struct AviLivingBlobs: View {
 }
 
 // Big 3:4 gradient card, big centred white title, artist list at the bottom (no Apple logo).
+// G78 (user approved 17:48, via main): tile images - a single-artist tile shows the artist's photo
+// (AviArtistPhotos); a mood/genre tile gets a real cover from a ONE-TIME YouTube search (first result's
+// i.ytimg.com thumbnail), cached per query in UserDefaults. Free, no accounts.
+@MainActor final class AviTileArt: ObservableObject {
+    static let shared = AviTileArt()
+    @Published private(set) var urls: [String: URL] = {
+        let d = UserDefaults.standard.dictionary(forKey: "aviTileArtV1") as? [String: String] ?? [:]
+        return d.compactMapValues { URL(string: $0) } }()
+    private var pending = Set<String>()
+    func url(_ query: String?) -> URL? {
+        guard let query, !query.isEmpty else { return nil }
+        if let u = urls[query] { return u }
+        guard pending.insert(query).inserted else { return nil }
+        Task {
+            if let t = await AviAPI.search(query).first {
+                urls[query] = t.thumb
+                UserDefaults.standard.set(urls.mapValues { $0.absoluteString }, forKey: "aviTileArtV1")
+            }
+            pending.remove(query)
+        }
+        return nil
+    }
+}
+
 struct AviBigCard: View {
     let item: AviShelfItem
+    @ObservedObject private var photos = AviArtistPhotos.shared
+    @ObservedObject private var tileArt = AviTileArt.shared
+    private var soloArtist: String? { item.artists.count == 1 ? item.artists[0] : nil }
     var body: some View {
+        // G78 (approved q1): a tile with a search query (moods) shows the YouTube-search cover; a tile that IS
+        // one artist (no query) shows the artist photo. Query first - a genre label is not an artist name.
+        let art: URL? = tileArt.url(item.query) ?? soloArtist.flatMap { photos.url($0) }
         ZStack {
             LinearGradient(colors: item.hue, startPoint: .topLeading, endPoint: .bottomTrailing)
             AviLivingBlobs(hue: item.hue, seed: item.title.count)   // G62 living gradient
+            if let art {
+                AsyncImage(url: art) { ph in
+                    if case .success(let i) = ph { i.resizable().aspectRatio(contentMode: .fill) } else { Color.clear }
+                }
+                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)   // scrim for the text
+            }
             VStack {
                 Spacer()
                 Text(item.title).font(.system(size: 36, weight: .semibold)).foregroundStyle(.white).multilineTextAlignment(.center).minimumScaleFactor(0.6)
@@ -72,6 +108,7 @@ struct AviBigCard: View {
             }.padding(14)
         }
         .frame(width: 238, height: 318).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .onAppear { if item.query == nil, let a = soloArtist { AviArtistPhotos.shared.load(a) }; _ = tileArt.url(item.query) }
     }
 }
 
@@ -114,25 +151,70 @@ struct AviStationTile: View {
 }
 
 // Opens a collection as a list (mix/playlist). Station cards do NOT use this: they start playing at once.
+// G84 (user 17:39, via main): every page a home card opens looks like the album page (AlbumView): a full-page
+// tint, a centred square card, a white "הפעלה" capsule + glass shuffle, and numbered rows without thumbnails
+// with "..." per row. The tint = the item's first hue at 55% over black (ESTIMATE - AlbumView averages the
+// cover image; a computed item has no cover). No "+" button - a computed list cannot be starred.
 struct AviItemListPage: View {
     @EnvironmentObject var m: AviModel
+    @EnvironmentObject private var chrome: AviChromeState
     let item: AviShelfItem
     @State private var tracks: [AviTrack] = []
     @State private var loaded = false
+    private var tint: Color { item.hue.first ?? Color(red: 0.12, green: 0.14, blue: 0.2) }
+    private var glass: Color { Color.white.opacity(0.22) }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                AviBigCard(item: item).frame(maxWidth: .infinity)
-                Button { if let f = tracks.first { m.play(f, in: tracks) } } label: {
-                    Label("הפעלה", systemImage: "play.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12).background(aviRed).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }.buttonStyle(.plain).disabled(tracks.isEmpty).padding(.horizontal, 20)
-                if !loaded { ProgressView().frame(maxWidth: .infinity) }
-                if loaded && tracks.isEmpty { Text("לא נמצאו שירים").foregroundStyle(.secondary).padding(20) }
-                ForEach(tracks) { t in TrackRow(t: t, list: tracks).padding(.horizontal, 20) }
-            }.padding(.bottom, 190)
+            VStack(spacing: 8) {
+                AviScrollProbe()
+                ZStack {
+                    LinearGradient(colors: item.hue, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    AviLivingBlobs(hue: item.hue, seed: item.title.count)
+                }
+                .frame(width: 280, height: 280).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .shadow(color: .black.opacity(0.35), radius: 18, y: 8).padding(.top, 8).padding(.bottom, 10)
+                Text(item.title).font(.system(size: 22, weight: .bold)).foregroundStyle(.white).multilineTextAlignment(.center).padding(.horizontal, 24)
+                if !item.artists.isEmpty {
+                    Text(item.artists.prefix(6).joined(separator: ", ")).font(.system(size: 15)).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.center).padding(.horizontal, 24)
+                }
+                HStack(spacing: 14) {
+                    Button { if let f = tracks.first { m.play(f, in: tracks) } } label: {
+                        Label("הפעלה", systemImage: "play.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(tint)
+                            .frame(maxWidth: .infinity).frame(height: 48).background(Capsule().fill(Color.white))
+                    }.buttonStyle(.aviPress).disabled(tracks.isEmpty)
+                    Button { if !tracks.isEmpty { let s = tracks.shuffled(); m.play(s[0], in: s) } } label: {
+                        Image(systemName: "shuffle").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 48, height: 48).background(Circle().fill(glass))
+                    }.buttonStyle(.plain)
+                }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 10)
+                if !loaded { ProgressView().tint(.white).padding(.top, 20) }
+                if loaded && tracks.isEmpty { Text("לא נמצאו שירים").foregroundStyle(.white.opacity(0.7)).padding(.top, 20) }
+                ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
+                    VStack(spacing: 0) {
+                        Rectangle().fill(Color.white.opacity(0.18)).frame(height: 0.5).padding(.leading, 16)
+                        HStack(spacing: 10) {
+                            HStack(spacing: 4) {   // Apple's "in library" dot, like AlbumView
+                                Text("\(i + 1)").font(.system(size: 15)).foregroundStyle(.white.opacity(0.6))
+                                Circle().fill(Color.white.opacity(m.isLiked(t) ? 0.75 : 0)).frame(width: 5, height: 5)
+                            }.frame(width: 36)
+                            Button { m.play(t, in: tracks) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(t.title).font(.system(size: 17)).foregroundStyle(.white).fontWeight(m.current?.id == t.id ? .bold : .regular).lineLimit(1)
+                                    if !t.artist.isEmpty { Text(t.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.6)).lineLimit(1) }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            AviSongMenu(t: t) { Image(systemName: "ellipsis").foregroundStyle(.white.opacity(0.8)).frame(width: 36, height: 36) }
+                        }.padding(.horizontal, 16).padding(.vertical, 8)
+                    }
+                }.aviFadeIn()
+            }
+            .padding(.bottom, 110)
         }
+        .background(ZStack { Color.black; tint.opacity(0.55) }.ignoresSafeArea())
         .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .aviTracksScroll(chrome)
         .task { tracks = await aviLoad(item); loaded = true }
     }
 }
