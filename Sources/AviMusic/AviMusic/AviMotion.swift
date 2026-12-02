@@ -123,10 +123,3 @@ struct AviDrift: ViewModifier {
 }
 extension View { func aviDrift(active: Bool = true) -> some View { modifier(AviDrift(active: active)) } }
 
-// ---- G61: mini-player -> full player on the iOS 26 fullScreenCover path. A cover has no zoom-transition API,
-// so the mini art's global frame is reported here and the player itself grows out of it (approximation, ESTIMATE).
-struct AviMiniArtKey: PreferenceKey { static var defaultValue: CGRect = .zero; static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() } }
-@MainActor final class AviZoomBridge: ObservableObject {
-    static let shared = AviZoomBridge()
-    @Published var miniArt: CGRect = .zero
-}
