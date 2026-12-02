@@ -371,6 +371,12 @@ final class AviModel: ObservableObject {
                 a.resourceLoader.setDelegate(l, queue: DispatchQueue(label: "avi.loader"))
                 chosen = a
             }
+            if preItem == nil, chosen == nil, !AviWorkers.isHealthy {
+                // G71b (user 08:03, "songs that never play"): the sick window skipped the worker rungs and the
+                // phone's own extraction found nothing (cipher-only videos) - one probed worker shot before the
+                // plain fallback: slow beats silent.
+                if let w = await AviWorkers.lastResort(t.id) { chosen = AVURLAsset(url: w); self.currentViaWorker = true }
+            }
             asset = chosen ?? AVURLAsset(url: AviAPI.audioURL(t.id))
             // playback-resilience.js coldNote: a cold song can take several seconds - say so
             // after 2.5 s instead of looking frozen. Cleared by the readyToPlay branch
@@ -439,6 +445,8 @@ final class AviModel: ObservableObject {
         } else {
             // source-health.js: never another song - only another recording of THIS song, at most 6.
             if altAttempts < 6, let list = altList, !list.isEmpty {
+                AviFailLog.record(t, stage: "alt-recording", retries: retries, altAttempts: altAttempts,
+                                  viaWorker: currentViaWorker, workersHealthy: AviWorkers.isHealthy)   // G71c
                 altList = Array(list.dropFirst())
                 altAttempts += 1
                 retries = 0
@@ -459,6 +467,8 @@ final class AviModel: ObservableObject {
                 return
             }
             loading = false; isPlaying = false
+            AviFailLog.record(t, stage: "stopped", retries: retries, altAttempts: altAttempts,
+                              viaWorker: currentViaWorker, workersHealthy: AviWorkers.isHealthy)   // G71c: the silent stop, logged for diagnosis
             message = nil   // G65 (user 00:04): no failure text. The song just stops; the mini shows the artist again.
         }
     }
