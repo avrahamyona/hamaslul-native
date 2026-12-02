@@ -249,8 +249,9 @@ struct AviFavArtistsRow: View {
 // Generic big-card row (same card as rows 1/4). Items rotate daily.
 struct AviItemRow: View {
     let title: String; let items: [AviShelfItem]
+    var keepOrder = false   // G72: "לפי מצב הרוח עכשיו" keeps its current-time tile first instead of the daily shuffle
     var body: some View {
-        let list = AviDaily.shuffled(items, salt: title.count)
+        let list = keepOrder ? items : AviDaily.shuffled(items, salt: title.count)
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 AviLinkHeader(title: title, items: list)
@@ -264,6 +265,7 @@ struct AviItemRow: View {
 }
 
 // Row 12: Replay. APPROXIMATION: his most-played songs on THIS phone since the app started counting (all months), not Apple's yearly Replay.
+// G72 (user 8:10, item 3): a second square with a listening summary (his earlier explanation), living gradient under his G62 conditions.
 struct AviReplayRow: View {
     @ObservedObject private var stats = AviStats.shared
     private var tracks: [AviTrack] {
@@ -273,46 +275,132 @@ struct AviReplayRow: View {
         let top = agg.sorted { $0.value.plays != $1.value.plays ? $0.value.plays > $1.value.plays : $0.value.seconds > $1.value.seconds }.prefix(30)
         return top.map { AviTrack(id: $0.key, title: $0.value.title, artist: $0.value.artist) }
     }
+    private var replayItem: AviShelfItem {
+        AviShelfItem(title: "Replay", artists: Array(Set(tracks.map { $0.artist })).prefix(8).map { $0 }, hue: [Color(hex: 0xF28C28), Color(hex: 0x7A3AD9)], tracks: tracks)
+    }
     var body: some View {
         if tracks.count >= 5 {
-            AviItemRow(title: "הפעלה חוזרת", items: [AviShelfItem(title: "Replay", artists: Array(Set(tracks.map { $0.artist })).prefix(8).map { $0 }, hue: [Color(hex: 0xF28C28), Color(hex: 0x7A3AD9)], tracks: tracks)])
+            VStack(alignment: .leading, spacing: 12) {
+                AviLinkHeader(title: "הפעלה חוזרת", items: [replayItem])
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 13) {
+                        NavigationLink { AviItemListPage(item: replayItem).aviZoomDestination(id: "mix-\(replayItem.id)") } label: { AviBigCard(item: replayItem).aviZoomSource(id: "mix-\(replayItem.id)") }.buttonStyle(.aviPress)   // G61 zoom
+                        AviListenSummaryCard()
+                    }.padding(.horizontal, 20)
+                }
+            }.aviFadeIn()
         }
+    }
+}
+
+// G72 item 3: listening-summary square - total listening time, top artist and top song from THIS phone's stats (all months).
+// Information card (no tap action); living gradient per his G62 conditions, static under Reduce Motion.
+struct AviListenSummaryCard: View {
+    @ObservedObject private var stats = AviStats.shared
+    private var totalSeconds: Double { stats.songs.values.reduce(0) { a, m in a + m.values.reduce(0) { $0 + $1.seconds } } }
+    private var topArtist: String? {
+        var t: [String: Double] = [:]
+        for (_, m) in stats.artists { for (a, s) in m { t[a, default: 0] += s } }
+        return t.max { $0.value < $1.value }?.key
+    }
+    private var topSong: (String, Int)? {
+        var agg: [String: (String, Int)] = [:]
+        for (_, m) in stats.songs { for (id, s) in m { let x = agg[id] ?? (s.title, 0); agg[id] = (x.0, x.1 + s.plays) } }
+        return agg.max { $0.value.1 < $1.value.1 }.map { ($0.value.0, $0.value.1) }
+    }
+    private var timeText: String {
+        let h = totalSeconds / 3600
+        return h >= 1 ? String(format: "%.0f", h) + " שעות" : "\(Int(totalSeconds / 60)) דקות"
+    }
+    var body: some View {
+        let hue = [Color(hex: 0x1E9A9A), Color(hex: 0x2E7BD9)]
+        ZStack {
+            LinearGradient(colors: hue, startPoint: .topLeading, endPoint: .bottomTrailing)
+            AviLivingBlobs(hue: hue, seed: 5)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("סיכום האזנה").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                Spacer()
+                Text(timeText).font(.system(size: 34, weight: .bold)).foregroundStyle(.white)
+                if let a = topArtist { Text("אמן מוביל: \(a)").font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(1) }
+                if let s = topSong { Text("שיר מוביל: \(s.0) · \(s.1) השמעות").font(.system(size: 14)).foregroundStyle(.white.opacity(0.85)).lineLimit(2) }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: 238, height: 318).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 }
 
 // Rows 14-16: query-based cards. 14 trending in Israel and 15 per-genre playlists are APPROXIMATIONS (piped search, no chart source);
 // 16 picks a mood by time of day (there is no "last hour" mood data).
 enum AviQueryRows {
+    // G72 (user 8:10, item 2): filled to the 10-tile minimum (his 22:28 rule: every home row shows at least 10 squares).
     static var trending: [AviShelfItem] {
-        [AviShelfItem(title: "להיטים חדשים", artists: ["ישראל"], hue: [Color(hex: 0xE8602C), Color(hex: 0xF0476A)], query: "להיטים חדשים ישראל 2026"),
-         AviShelfItem(title: "השבוע בישראל", artists: ["ישראל"], hue: [Color(hex: 0x2E7BD9), Color(hex: 0x6A2BFF)], query: "שירים חדשים השבוע ישראל")]
+        [("להיטים חדשים", "להיטים חדשים ישראל 2026"),
+         ("השבוע בישראל", "שירים חדשים השבוע ישראל"),
+         ("חדש במזרחית", "שירים מזרחיים חדשים 2026"),
+         ("חדש בפופ", "פופ ישראלי חדש 2026"),
+         ("קליפים חדשים", "קליפים חדשים ישראל"),
+         ("שירי חתונה חדשים", "שירי חתונה חדשים 2026"),
+         ("טרנדים ברשת", "שירים ויראליים ישראל טיקטוק"),
+         ("אלבומים חדשים", "אלבומים חדשים ישראל 2026"),
+         ("עולים במהירות", "שירים עולים ישראל"),
+         ("גלגלצ ורדיו", "גלגלצ פלייליסט להיטים")].map { AviShelfItem(title: $0.0, artists: ["ישראל"], hue: [Color(hex: 0xE8602C), Color(hex: 0xF0476A)], query: $0.1) }
     }
     static var genres: [AviShelfItem] {
         [AviShelfItem(title: "ים תיכוני", artists: ["אייל גולן", "משה פרץ"], hue: [Color(hex: 0xC9892E), Color(hex: 0xD9482E)], query: "פופ ים תיכוני להיטים"),
          AviShelfItem(title: "מזרחית", artists: ["עומר אדם", "זהבה בן"], hue: [Color(hex: 0xE8602C), Color(hex: 0xC93A7A)], query: "מוזיקה מזרחית להיטים"),
          AviShelfItem(title: "פופ ישראלי", artists: ["נועה קירל", "סטטיק ובן אל"], hue: [Color(hex: 0xF0476A), Color(hex: 0xFF9AA8)], query: "פופ ישראלי להיטים"),
          AviShelfItem(title: "רוק ישראלי", artists: ["שלמה ארצי", "אריק איינשטיין"], hue: [Color(hex: 0x1E9A9A), Color(hex: 0x2E7BD9)], query: "רוק ישראלי קלאסי"),
-         AviShelfItem(title: "חסידי", artists: ["מרדכי בן דוד"], hue: [Color(hex: 0x6A2BFF), Color(hex: 0x2E7BD9)], query: "שירים חסידיים")]
+         AviShelfItem(title: "חסידי", artists: ["מרדכי בן דוד"], hue: [Color(hex: 0x6A2BFF), Color(hex: 0x2E7BD9)], query: "שירים חסידיים"),
+         AviShelfItem(title: "להיטי עבר", artists: ["זהבה בן", "עופר לוי"], hue: aviRowPalette[1], query: "להיטי עבר ישראליים"),
+         AviShelfItem(title: "ארץ ישראלי", artists: ["אריק איינשטיין", "שלמה ארצי"], hue: aviRowPalette[2], query: "זמר עברי קלאסי ארץ ישראל"),
+         AviShelfItem(title: "ערבית", artists: ["אום כלתום"], hue: aviRowPalette[3], query: "מוזיקה ערבית אמיתית"),
+         AviShelfItem(title: "שירי שבת", artists: ["ישי ריבו"], hue: aviRowPalette[4], query: "שירי שבת נשמה"),
+         AviShelfItem(title: "נוסטלגיה", artists: ["זוהר ארגוב", "חיים משה"], hue: aviRowPalette[5], query: "שירי נוסטלגיה ישראלים")]
     }
     static var byHour: [AviShelfItem] {
+        // G72 item 2: 10 tiles; the one matching the current hour leads (AviItemRow keepOrder keeps it there).
+        let base: [(String, String, String)] = [
+            ("בוקר טוב", "שירים שמחים", "שירים שמחים לבוקר"),
+            ("קפה של בוקר", "שירים רגועים", "שירים רגועים לבוקר קפה"),
+            ("לדרך", "שירים לנסיעה", "שירים לנסיעה"),
+            ("אחר צהריים קליל", "שירים קלילים", "שירים קלילים אחר הצהריים"),
+            ("ערב רגוע", "שירים רגועים", "שירי ערב רגועים"),
+            ("מסיבת ערב", "שירי מסיבה", "שירי מסיבה ישראלים"),
+            ("לילה", "שירי לילה", "שירי לילה רגועים"),
+            ("לפני השינה", "שירים שקטים", "שירים רגועים לפני השינה"),
+            ("ריכוז ועבודה", "מוזיקה שקטה", "מוזיקה שקטה לריכוז עבודה"),
+            ("שבת ונשמה", "שירי שבת", "שירי שבת נשמה")]
         let h = Calendar.current.component(.hour, from: Date())
-        switch h {
-        case 5..<11: return [AviShelfItem(title: "בוקר טוב", artists: ["שירים שמחים"], hue: [Color(hex: 0xFFB000), Color(hex: 0xFF5A6E)], query: "שירים שמחים לבוקר")]
-        case 11..<17: return [AviShelfItem(title: "לדרך", artists: ["שירים לנסיעה"], hue: [Color(hex: 0x2EA86B), Color(hex: 0x1E9A9A)], query: "שירים לנסיעה")]
-        case 17..<22: return [AviShelfItem(title: "ערב רגוע", artists: ["שירים רגועים"], hue: [Color(hex: 0x7A3AD9), Color(hex: 0xC93A7A)], query: "שירי ערב רגועים")]
-        default: return [AviShelfItem(title: "לפני השינה", artists: ["שירים שקטים"], hue: [Color(hex: 0x1F2430), Color(hex: 0x2E7BD9)], query: "שירים רגועים לפני השינה")]
-        }
+        let lead = h >= 5 && h < 11 ? 0 : h >= 11 && h < 17 ? 2 : h >= 17 && h < 22 ? 4 : 6
+        return (Array(base[lead...]) + Array(base[..<lead])).map { AviShelfItem(title: $0.0, artists: [$0.1], hue: aviRowPalette[0], query: $0.2) }
     }
 }
 
-// P3: "שירים לפי אמנים": one card per top artist (query on the artist name). Cards are recoloured, no repeats in the row.
+// P3: "שירים לפי אמנים": one tile per top artist. G72 (user 8:10, item 7): SQUARE artist photo, not a rectangle.
+// Tap opens the artist's songs in the album-style page (his 22:28 rule). Photos load once and cache (AviArtistPhotos).
 struct AviByArtistRow: View {
     @EnvironmentObject var m: AviModel
-    @ObservedObject private var stars = AviStarStore.shared
+    @ObservedObject private var photos = AviArtistPhotos.shared
     var body: some View {
         let names = Array(AviTaste.topArtists(liked: m.lib.liked).prefix(10))
         if names.count >= 3 {
-            AviItemRow(title: "שירים לפי אמנים", items: names.map { AviShelfItem(title: $0, artists: [$0], hue: aviRowPalette[0], query: $0) })
+            VStack(alignment: .leading, spacing: 12) {
+                AviLinkHeader(title: "שירים לפי אמנים", items: names.map { AviShelfItem(title: $0, artists: [$0], hue: aviRowPalette[0], query: $0) })
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(names, id: \.self) { n in
+                            let it = AviShelfItem(title: n, artists: [n], hue: aviRowPalette[0], query: n)
+                            NavigationLink { AviItemListPage(item: it).aviZoomDestination(id: "mix-\(it.id)") } label: {
+                                VStack(spacing: 6) {
+                                    Cover(url: photos.url(n), size: 155)   // square = the artist's photo
+                                    Text(n).font(.system(size: 14)).lineLimit(1).frame(width: 155)
+                                }.aviZoomSource(id: "mix-\(it.id)")
+                            }.buttonStyle(.aviPress)
+                            .onAppear { AviArtistPhotos.shared.load(n) }
+                        }
+                    }.padding(.horizontal, 20)
+                }
+            }.aviFadeIn()
         }
     }
 }
