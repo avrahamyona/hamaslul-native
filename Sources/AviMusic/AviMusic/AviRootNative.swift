@@ -19,8 +19,12 @@ struct AviRootNative: View {
             Tab("חדש", systemImage: "square.grid.2x2.fill", value: 1) { AviBrowse() }
             Tab("פודקאסטים", systemImage: "mic.fill", value: 2) { PodcastsTab() }
             Tab("ספריה", systemImage: "music.note.list", value: 3) { AviLibraryView() }
-            // G43: search is a NORMAL tab (not role: .search) so it stays inside the same bar and the field stays at the top (user 18:45).
-            Tab("חיפוש", systemImage: "magnifyingglass", value: 4) { AviSearchB() }   // G58: normal tab (no role: .search), search inside the row of 5 (user 23:34). The field stays at the TOP (AviPages.swift:138 explicit drawer placement).
+            // G67a (user approved 07:00, via main): search becomes a role: .search Tab. In the minimized bar (scroll down)
+            // the system then shows the separate magnifier circle next to the inline mini player, like Apple Music (OBSERVED
+            // t_1a_scroll: [magnifier] [mini] [selected tab]). Expanded it stays in the row of 5 with its label - ESTIMATE:
+            // iOS 26 may render a role:.search tab as a separated orb even when expanded; if a device screenshot shows that,
+            // the fallback is a fully custom chrome (G67b). Supersedes G43's plain-tab decision.
+            Tab("חיפוש", systemImage: "magnifyingglass", value: 4, role: .search) { AviSearchB() }
         }
         .tint(aviRed)
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -38,9 +42,7 @@ struct AviNativeMini: View {
             HStack(spacing: 12) {
                 Button(action: open) {
                     HStack(spacing: 10) {
-                        // G61: report the mini art's global frame so the full player can grow out of it
                         Art(t: t, size: 36)
-                            .background(GeometryReader { g in Color.clear.preference(key: AviMiniArtKey.self, value: g.frame(in: .global)) })
                         VStack(alignment: .leading, spacing: 0) {       // G49: title and artist also in the collapsed (inline) mini, as in the 20:21 video
                             Text(t.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                             Text(t.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
@@ -52,7 +54,6 @@ struct AviNativeMini: View {
                 if placement != .inline { Button { m.next() } label: { Image(systemName: "forward.fill") } }
                 Button { m.toggle() } label: { Image(systemName: m.isPlaying ? "pause.fill" : "play.fill") }
             }.padding(.horizontal, 14)
-            .onPreferenceChange(AviMiniArtKey.self) { AviZoomBridge.shared.miniArt = $0 }
         }
     }
 }
