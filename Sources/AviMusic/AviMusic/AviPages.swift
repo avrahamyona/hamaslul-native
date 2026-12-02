@@ -1,4 +1,6 @@
 import SwiftUI
+import Speech
+import AVFoundation
 
 struct Cover: View {
     let url: URL?
@@ -69,6 +71,10 @@ struct AviSearchB: View {
     @State private var searchTask: Task<Void, Never>?     // G73א: the in-flight search; cancelled by the next keystroke
     @State private var lastTerm = ""                      // G73: the term the visible results belong to (echo guard)
     @FocusState private var fieldFocused: Bool   // G69: the only focus path is an explicit tap on the field
+    @State private var suggestions: [String] = []      // G90: live suggestions in the typing state
+    @State private var sourceLib = false               // G90: the "הספרייה שלך" source (library-only results)
+    @StateObject private var voice = AviVoiceSearch()  // G90: the field's mic button
+    private var searching: Bool { fieldFocused || searched || !q.isEmpty }   // the mock's active states (typing / recents)
 
     var body: some View {
         NavigationStack {
@@ -78,23 +84,41 @@ struct AviSearchB: View {
                     // G69 (user 07:52): custom top field replaces .searchable. Entering the search page must NEVER
                     // raise the keyboard (the system auto-activated .searchable on tab entry); the field lives at the
                     // top of the page and focuses only when tapped. Styled like Apple's capsule field.
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(.secondary)
-                        TextField("שירים, אמנים, אלבומים", text: $q)
-                            .focused($fieldFocused)
-                            .submitLabel(.search)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .onSubmit { submit() }
-                        if !q.isEmpty {
-                            Button { q = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundStyle(.secondary) }
+                    // G90 (user 17:44, approved mock): magnifier at the RIGHT end, Apple's placeholder text, a mic at
+                    // the left end (X replaces it once there is text), and a "ביטול" that narrows the field.
+                    HStack(spacing: 10) {
+                        if searching {
+                            Button("ביטול") { cancel() }.font(.system(size: 16)).foregroundStyle(aviRed)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(.secondary)
+                            TextField("אמנים, שירים, מילים ועוד", text: $q)
+                                .focused($fieldFocused)
+                                .submitLabel(.search)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                                .onSubmit { submit() }
+                            if !q.isEmpty {
+                                Button { q = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundStyle(.secondary) }
+                            } else if voice.available {
+                                Button { voice.toggle(onText: { q = $0 }, onDone: { if !q.trimmingCharacters(in: .whitespaces).isEmpty { submit() } }) } label: {
+                                    Image(systemName: voice.hearing ? "mic.fill" : "mic").font(.system(size: 16)).foregroundStyle(voice.hearing ? aviRed : .secondary)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 9)
+                        .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 9)
-                    .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .padding(.horizontal, 16)
-                    if !searched { AviSearchHome { s in pick(s) } }
-                    if searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
+                    .animation(.easeInOut(duration: 0.2), value: searching)
+                    if searching { sourcePicker }   // mock 2: "אבי מיוזיק" / "הספרייה שלך" under the field
+                    if sourceLib && !q.isEmpty { libraryResults }
+                    else if !searched {
+                        if searching && !q.isEmpty { suggestionList }   // typing: live suggestions (mock 2)
+                        else { AviSearchHome(showRecents: searching) { s in pick(s) } }   // rest: categories only (mock 1); focused-empty: recents (mock 3)
+                    }
+                    if !sourceLib && searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 10) {
                                 ForEach(AviSearchFilter.allCases, id: \.self) { f in
@@ -103,9 +127,9 @@ struct AviSearchB: View {
                             }.padding(.horizontal, 16)
                         }.animation(.easeInOut(duration: 0.15), value: filter)
                     }
-                    if busy { ProgressView().frame(maxWidth: .infinity).transition(.opacity) }
-                    if searched && !busy && songs.isEmpty && artists.isEmpty && albums.isEmpty { Text("לא נמצאו תוצאות").foregroundStyle(.secondary).padding(16) }
-                    if let a = artists.first, filter.showsArtists {
+                    if busy && !sourceLib { ProgressView().frame(maxWidth: .infinity).transition(.opacity) }
+                    if !sourceLib && searched && !busy && songs.isEmpty && artists.isEmpty && albums.isEmpty { Text("לא נמצאו תוצאות").foregroundStyle(.secondary).padding(16) }
+                    if !sourceLib, let a = artists.first, filter.showsArtists {
                         NavigationLink(value: a) {
                             HStack(spacing: 12) {
                                 Cover(url: a.avatar, size: 64, round: true)
@@ -114,12 +138,12 @@ struct AviSearchB: View {
                             }.padding(.horizontal, 16).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
-                    if filter.showsAlbums { ReleaseShelf(title: "אלבומים", items: albums) }
-                    if !songs.isEmpty, filter.showsSongs {
+                    if !sourceLib && filter.showsAlbums { ReleaseShelf(title: "אלבומים", items: albums) }
+                    if !sourceLib && !songs.isEmpty, filter.showsSongs {
                         Text("שירים").font(.title3.bold()).padding(.horizontal, 16)
                         ForEach(songs) { t in TrackRow(t: t, list: [t]).padding(.horizontal, 16) }
                     }
-                    if artists.count > 1, filter.showsArtists {
+                    if !sourceLib && artists.count > 1, filter.showsArtists {
                         Text("אמנים נוספים").font(.title3.bold()).padding(.horizontal, 16)
                         ForEach(artists.dropFirst().prefix(6)) { a in
                             NavigationLink(value: a) {
@@ -131,6 +155,7 @@ struct AviSearchB: View {
                 }.padding(.bottom, 190)
             }
             .navigationTitle("חיפוש")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Image(systemName: "person.crop.circle.fill").font(.system(size: 30)).foregroundStyle(aviRed) } }   // G90 mock 1: profile circle like Apple (no action, as on the home page)
             .aviTracksScroll(chrome)
             .onChange(of: q) { _, newValue in typed(newValue) }
             .onReceive(NotificationCenter.default.publisher(for: .aviFocusSearchField)) { _ in fieldFocused = true }   // G77/mock3: re-tap on the search tab opens the field
@@ -138,19 +163,27 @@ struct AviSearchB: View {
         }
     }
 
-    // G73א (user approved 8:25): search-as-you-type. Every keystroke restarts a 350ms debounce; the previous
-    // debounce AND any in-flight search are cancelled, so stale requests never land over newer results.
+    // G90 (user 17:44, approved mock): the typing state shows Apple's LIVE SUGGESTIONS (debounced /suggestions,
+    // recent searches as the fallback); results land on submit or a suggestion tap. This RETIRES G73א's
+    // as-you-type results trigger (the debounce, cancellation and echo guard stay). Reported to main.
     private func typed(_ raw: String) {
         let s = raw.trimmingCharacters(in: .whitespaces)
         if s == lastTerm && !s.isEmpty { return }   // programmatic echo of the current term (recent-query tap / submit set q)
         debounceTask?.cancel()
         searchTask?.cancel()
-        if s.isEmpty { searched = false; busy = false; songs = []; artists = []; albums = []; lastTerm = ""; return }
+        if s.isEmpty { searched = false; busy = false; songs = []; artists = []; albums = []; suggestions = []; lastTerm = ""; return }
         lastTerm = s
+        if searched { searched = false; busy = false }   // editing after results returns to suggestions, like Apple
+        guard !sourceLib else { return }   // the library source filters live, no suggestions (like Apple)
         debounceTask = Task {
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            startSearch(s, remember: false)
+            var list = await AviAPI.suggestions(s)
+            if list.isEmpty {   // fallback: recent searches matching the text
+                let recents = UserDefaults.standard.stringArray(forKey: "aviRecentSearches") ?? []
+                list = recents.filter { $0.hasPrefix(s) || $0.contains(s) }
+            }
+            suggestions = Array(list.prefix(8))
         }
     }
 
@@ -161,11 +194,70 @@ struct AviSearchB: View {
         startSearch(s, remember: true)   // ESTIMATE choice: only an explicit submit enters the recent-queries list, so typing bursts do not flood it
     }
 
-    private func pick(_ s: String) {   // a tap on a recent query / home suggestion
+    private func pick(_ s: String) {   // a tap on a recent query / suggestion
         debounceTask?.cancel()
         searchTask?.cancel()
+        sourceLib = false
+        lastTerm = s   // set before q, so the typed() echo guard skips the programmatic change
         q = s
         startSearch(s, remember: false)   // already on the recent list
+    }
+
+    // G90 mock 2: "ביטול" returns to the rest state.
+    private func cancel() {
+        debounceTask?.cancel(); searchTask?.cancel()
+        q = ""; suggestions = []; searched = false; busy = false; sourceLib = false
+        songs = []; artists = []; albums = []; lastTerm = ""
+        fieldFocused = false
+        voice.stop()
+    }
+
+    // G90 mock 2: the source picker. ESTIMATE label: the mock draws "Apple Music"; ours is the app's own catalog.
+    private var sourcePicker: some View {
+        HStack(spacing: 10) {
+            Spacer(minLength: 0)
+            sourceChip("אבי מיוזיק", active: !sourceLib) { sourceLib = false }
+            sourceChip("הספרייה שלך", active: sourceLib) { sourceLib = true }
+            Spacer(minLength: 0)
+        }
+    }
+    private func sourceChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(active ? Color.white : Color.primary)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(active ? aviRed : Color.clear, in: Capsule())
+                .overlay(Capsule().stroke(active ? Color.clear : Color.secondary.opacity(0.4), lineWidth: 1))
+        }.buttonStyle(.plain)
+    }
+
+    // G90 mock 2: live suggestions - magnifier at the row's right; the small arrow at the left fills the field
+    // without searching. A row tap searches.
+    private var suggestionList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(suggestions, id: \.self) { s in
+                HStack(spacing: 8) {
+                    Button { pick(s) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).frame(width: 24)
+                            Text(s).foregroundStyle(.primary).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Button { q = s } label: { Image(systemName: "arrow.up.left").foregroundStyle(.secondary).frame(width: 30, height: 30) }.buttonStyle(.plain)
+                }.padding(.horizontal, 20).padding(.vertical, 7)
+            }
+        }.aviFadeIn()
+    }
+
+    // G90: the "הספרייה שלך" source - a live filter of the library's songs (like Apple's library tab).
+    private var libraryResults: some View {
+        let key = AviAPI.norm(q)
+        let hits = m.lib.liked.filter { AviAPI.norm($0.title).contains(key) || AviAPI.norm($0.artist).contains(key) }
+        return VStack(alignment: .leading, spacing: 10) {
+            if hits.isEmpty { Text("אין תוצאות בספרייה").foregroundStyle(.secondary).padding(20) }
+            ForEach(hits) { t in TrackRow(t: t, list: hits).padding(.horizontal, 16) }
+        }
     }
 
     // G73ב: each section renders the moment its own call returns - nothing waits for the slowest source.
@@ -236,5 +328,62 @@ private extension Text {
             .padding(.horizontal, 16).padding(.vertical, 8)
             .background(active ? aviRed : Color(.secondarySystemBackground))
             .clipShape(Capsule())
+    }
+}
+
+// G90 (user 17:44, approved mock): voice search from the field's mic button. On-device Speech (he-IL);
+// free, no account. REQUIRES the builder to add NSSpeechRecognitionUsageDescription and
+// NSMicrophoneUsageDescription to Info.plist - `available` self-hides the mic until both keys exist,
+// because asking for authorization without them crashes the app.
+@MainActor final class AviVoiceSearch: ObservableObject {
+    @Published private(set) var hearing = false
+    private var engine: AVAudioEngine?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "he-IL"))
+
+    var available: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil &&
+        Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil
+    }
+
+    func toggle(onText: @escaping (String) -> Void, onDone: @escaping () -> Void) {
+        if hearing { stop(); onDone(); return }
+        guard available, let recognizer, recognizer.isAvailable else { return }
+        SFSpeechRecognizer.requestAuthorization { status in
+            guard status == .authorized else { return }
+            AVAudioApplication.requestRecordPermission { granted in
+                guard granted else { return }
+                Task { @MainActor in self.begin(onText: onText, onDone: onDone) }
+            }
+        }
+    }
+
+    private func begin(onText: @escaping (String) -> Void, onDone: @escaping () -> Void) {
+        let engine = AVAudioEngine(); self.engine = engine
+        let request = SFSpeechAudioBufferRecognitionRequest(); self.request = request
+        request.shouldReportPartialResults = true
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
+        try? session.setActive(true)
+        task = recognizer?.recognitionTask(with: request) { result, error in
+            if let text = result?.bestTranscription.formattedString { Task { @MainActor in onText(text) } }
+            if error != nil || (result?.isFinal ?? false) { Task { @MainActor in self.stop(); onDone() } }
+        }
+        let input = engine.inputNode
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in request.append(buffer) }
+        try? engine.start()
+        hearing = true
+        Task { @MainActor [weak self] in   // a hard cap so the mic never stays open
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if self?.hearing == true { self?.stop(); onDone() }
+        }
+    }
+
+    func stop() {
+        engine?.inputNode.removeTap(onBus: 0); engine?.stop()
+        request?.endAudio(); task?.cancel()
+        engine = nil; request = nil; task = nil; hearing = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
