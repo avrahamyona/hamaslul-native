@@ -134,10 +134,13 @@ struct ArtistView: View {
                     }
                 }
                 Spacer().frame(height: 18)
-                ReleaseShelf(title: "אלבומים", items: releases.filter { $0.kind.lowercased() == "album" })
-                ReleaseShelf(title: "סינגלים ו-EP", items: releases.filter { $0.kind.lowercased() != "album" })
+                // G95 (user 19:09, via main): every section returns, in his order; הופעות is the live shelf
+                // (a live title inside the releases list), separate from the studio albums and singles.
+                ReleaseShelf(title: "אלבומים ו-EP", items: releases.filter { $0.kind.lowercased() == "album" && !isLiveRelease($0.title) })
+                ReleaseShelf(title: "הופעות", items: releases.filter { isLiveRelease($0.title) })
+                ReleaseShelf(title: "סינגלים", items: releases.filter { $0.kind.lowercased() != "album" && !isLiveRelease($0.title) })
                 if !similar.isEmpty {
-                    HStack(spacing: 4) { Text("אולי יעניין אותך").font(.system(size: 22, weight: .bold)); Spacer() }.padding(.horizontal, 20)
+                    HStack(spacing: 4) { Text("אמנים מומלצים בסגנון").font(.system(size: 22, weight: .bold)); Spacer() }.padding(.horizontal, 20)   // G95: his title (was "אולי יעניין אותך")
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 16) {
                             ForEach(similar) { a in
@@ -201,13 +204,24 @@ struct ArtistView: View {
                 loaded = true
             }
         }
+        // G95 (user 19:09, via main): on his phone only "שירים מובילים" survived. Cause: the G88 races are
+        // ONE-SHOT - when a clock won, the stalled call was cancelled and its section stayed empty forever
+        // (the workers are healthy; OBSERVED live test: releases for this artist answered 200 in ~1.4s).
+        // Fix: releases and similar RETRY with longer budgets before giving up. loaded still clears after the
+        // first attempt so the skeleton never sticks (G88's guarantee).
         .task {   // releases (worker) -> albums show at once, then top songs
-            if let r = await Self.race(12, { await AviAPI.releases(artist.id) }), !r.isEmpty { releases = r; AviAPI.cacheArtistPageSlice(artist.id, releases: r) }
+            for wait: UInt64 in [12, 20, 30] {
+                if let r = await Self.race(wait, { await AviAPI.releases(artist.id) }), !r.isEmpty { releases = r; AviAPI.cacheArtistPageSlice(artist.id, releases: r); break }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
             loaded = true
             if let t = await Self.race(30, { await AviTopSongs.topSongs(artistId: artist.id, releases: releases) }), !t.isEmpty { top = t }
         }
         .task {
-            if let s = await Self.race(12, { await AviAPI.similarArtists(artist.id) }), !s.isEmpty { similar = s; AviAPI.cacheArtistPageSlice(artist.id, similar: s) }
+            for wait: UInt64 in [12, 25] {
+                if let s = await Self.race(wait, { await AviAPI.similarArtists(artist.id) }), !s.isEmpty { similar = s; AviAPI.cacheArtistPageSlice(artist.id, similar: s); break }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
         }
         .task {   // Piped search: only the fallback list for the play button
             guard let all = await Self.race(15, { await AviAPI.search(artist.name) }) else { return }
@@ -227,6 +241,12 @@ struct ArtistView: View {
             return r
         }
     }
+}
+
+// G95: a live/concert release (the הופעות shelf). Hebrew and English markers in the title.
+private func isLiveRelease(_ title: String) -> Bool {
+    let t = title.lowercased()
+    return t.contains("לייב") || t.contains("הופעה") || t.contains("live")
 }
 
 struct AviArtistScrollKey: PreferenceKey {
