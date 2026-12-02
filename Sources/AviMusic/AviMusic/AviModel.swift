@@ -34,6 +34,7 @@ enum AviAudio {
 extension Notification.Name {
     static let aviMusicStarted = Notification.Name("aviMusicStarted")
     static let aviOpenSearch = Notification.Name("aviOpenSearch")   // G63: "הוספת שירים לתור" asks the root for the search tab
+    static let aviFocusSearchField = Notification.Name("aviFocusSearchField")   // G77: a second tap on the search tab focuses the field
     static let aviPodStarted = Notification.Name("aviPodStarted")
 }
 
