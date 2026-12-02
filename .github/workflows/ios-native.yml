@@ -137,7 +137,7 @@ jobs:
       - name: Publish screenshots to a branch (to view them)
         continue-on-error: true
         run: |
-          mkdir -p /tmp/shots && cp screenshot-*.png /tmp/shots/ ; grep -E 'error|Unable|failed|runtime=' sim.log | tail -30 > /tmp/shots/sim-errors.txt; sed -n '/runtime=/,$p' sim.log | grep -vE 'Waiting on|Reason:|Migration|Status=|^$|Monitoring' | head -40 > /tmp/shots/sim-head.txt
+          mkdir -p /tmp/shots && cp screenshot-*.png /tmp/shots/ ; sed '/runtime=/q' sim.log | grep -E 'error:|BUILD (FAILED|SUCCEEDED)|Info.plist|PROJECT_DIR' | head -40 > /tmp/shots/sim-build.txt; grep -E 'error|Unable|failed|runtime=' sim.log | tail -30 > /tmp/shots/sim-errors.txt; sed -n '/runtime=/,$p' sim.log | grep -vE 'Waiting on|Reason:|Migration|Status=|^$|Monitoring' | head -40 > /tmp/shots/sim-head.txt
           git config user.name ci && git config user.email ci@example.invalid
           git checkout --orphan screens && git rm -rf . -q && cp /tmp/shots/* . && git add sim-*.txt; git add screenshot-*.png || true
           git commit -qm "screenshots" && git push -f origin screens
