@@ -108,4 +108,44 @@ enum AviAPI {
         }
         return Array(uniqueSongs(out).prefix(25))
     }
+
+    /// Array-returning Piped endpoints (/trending, /suggestions) share this host walk (piped() only parses objects).
+    private static func pipedArray(_ path: String) async -> [Any] {
+        var order = hosts
+        if let p = preferred, let i = order.firstIndex(of: p) { order.remove(at: i); order.insert(p, at: 0) }
+        for h in order {
+            guard let url = URL(string: h + path) else { continue }
+            guard let (data, resp) = try? await session.data(from: url), (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let arr = try? JSONSerialization.jsonObject(with: data) as? [Any] else { continue }
+            preferred = h
+            return arr
+        }
+        return []
+    }
+
+    // G86 (user 17:40, via main): the "פופולרי" home row - YouTube trends in Israel (region=IL), free, same hosts.
+    // Honesty: trending is "these days" (a rolling window), not a precise calendar month; no free monthly chart exists.
+    static func trending(region: String = "IL", limit: Int = 10) async -> [AviTrack] {
+        let arr = await pipedArray("/trending?region=\(region)")
+        var out: [AviTrack] = []; var seen = Set<String>()
+        for it in arr {
+            guard let item = it as? [String: Any], let t = map(item), t.dur > 60, t.dur < 600, seen.insert(t.id).inserted else { continue }
+            out.append(t)
+            if out.count >= limit { break }
+        }
+        return out
+    }
+
+    // G90 (user 17:44, via main, approved mock): live suggestions for the search typing state.
+    // /suggestions returns a bare string array on classic Piped (some hosts wrap it) - handled both ways.
+    static func suggestions(_ q: String) async -> [String] {
+        let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+        let arr = await pipedArray("/suggestions?query=\(enc)")
+        var out: [String] = []
+        for it in arr {
+            if let s = it as? String { out.append(s) }
+            else if let list = it as? [Any] { out.append(contentsOf: list.compactMap { $0 as? String }) }   // opensearch shape: [query, [suggestions]]
+        }
+        return Array(out.prefix(8))
+    }
 }
