@@ -17,6 +17,7 @@ struct AviRoot: View {
         return [0, 2, 3, 4].contains(t) ? t : 0   // G85: tag 1 no longer exists - a stored 1 would show a blank page
     }()
     @State private var showFull = false
+    @State private var dest: AviDest? = nil   // G94: artist/album page from the FULL PLAYER - presented here, after the player closes
     @StateObject private var chrome = AviChromeState()
     @Environment(\.scenePhase) private var scenePhase   // G77: was referenced below but never declared in this overlay (the builder's copy must have added it)
 
@@ -37,6 +38,14 @@ struct AviRoot: View {
         }
         .environmentObject(chrome)
         .animation(.easeInOut(duration: 0.2), value: tab)
+        // G94 (user 19:07, via main): "מעבר לאומן/לאלבום" in the player closes the player first, then opens the
+        // full page from the root - never a window inside the player window.
+        .onReceive(NotificationCenter.default.publisher(for: .aviOpenDest)) { note in
+            guard let d = note.object as? AviDest else { return }
+            showFull = false
+            Task { try? await Task.sleep(nanoseconds: 400_000_000); dest = d }   // after the cover slides down
+        }
+        .sheet(item: $dest) { AviDestSheet(d: $0) }
         // G63: "הוספת שירים לתור" in the queue closes the player and lands on the search tab
         .onReceive(NotificationCenter.default.publisher(for: .aviOpenSearch)) { _ in showFull = false; tab = 4 }
         // G70: every exit to background saves the current song + queue + position (user 07:52), even when paused.
