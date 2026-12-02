@@ -49,6 +49,7 @@ struct AviHomeApple: View {
                     // G61 (OBSERVED s_e3 7-9): no in-scroll title - the bar's LARGE title collapses to a small one on scroll.
                     Spacer().frame(height: 0)
                     AviHomeShelves(row: .topPicks)            // row 1: בחירות מובילות עבורך
+                        .padding(.top, -16)   // G77 (user 17:32): shrink the gap under the large "עמוד הבית" title (ESTIMATE 16pt; CI screenshot decides)
                     if !m.lib.history.isEmpty {                // row 2: הושמעו לאחרונה (unchanged)
                         AviShelfHeader(title: "הושמעו לאחרונה").aviFadeIn()
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -78,6 +79,8 @@ struct AviHomeApple: View {
                     AviFansRow(slot: 1)                                   // row 11: a second one
                     AviReplayRow()                                        // row 12: הפעלה חוזרת (approximation)
                     AviMoreFromRow()                                      // row 13: עוד מהאמנים שלך
+                    AviRecommendedRow(index: 0)                           // G80+G81: מעריצי X אוהבים (slot-frozen)
+                    AviRecommendedRow(index: 1)                           // G80+G81: a second seed artist
                     AviItemRow(title: "חדש ופופולרי בישראל", items: AviQueryRows.trending)   // row 14 (approximation)
                     AviItemRow(title: "פלייליסטים לפי סגנון", items: AviQueryRows.genres)    // row 15 (approximation)
                     AviItemRow(title: "לפי מצב הרוח עכשיו", items: AviQueryRows.byHour, keepOrder: true)   // row 16, the home's last row (G72 item 2: the page ends here)
@@ -85,7 +88,10 @@ struct AviHomeApple: View {
                 .padding(.bottom, 190)
             }
             .aviTracksScroll(chrome)
-            .onAppear { AviAutoStar.shared.model = m; AviAutoStar.shared.check() }
+            .onAppear {
+                AviAutoStar.shared.model = m; AviAutoStar.shared.check()
+                AviHomeFreezeStore.shared.refreshIfNeeded(liked: m.lib.liked, history: m.lib.history)   // G76
+            }
             .toolbar {
                 // RTL: trailing = left edge. Profile circle top-left, no action yet (user 19:29). The "חיים שלי" switch stays at the leading (right) edge.
                 ToolbarItem(placement: .topBarTrailing) {
