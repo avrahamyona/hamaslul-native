@@ -50,7 +50,6 @@ struct ArtistView: View {
                     Color.clear.preference(key: AviArtistScrollKey.self, value: g.frame(in: .named("artistScroll")).minY)
                 })
                 ZStack(alignment: .bottom) {
-                    // The photo sits in an overlay so its fill size cannot widen the page beyond the screen (0.5.38 overflowed).
                     Color(white: 0.15).frame(maxWidth: .infinity).frame(height: 560)
                         .overlay {
                             AsyncImage(url: heroURL) { ph in
@@ -71,6 +70,11 @@ struct ArtistView: View {
                                 Image(systemName: "play.fill").font(.system(size: 28, weight: .bold)).foregroundStyle(.black)
                                     .frame(width: 68, height: 68).background(Circle().fill(Color.white))
                             }.buttonStyle(.aviPress).disabled(shown.isEmpty)
+                            // G72 (user 8:14, item 10): shuffle play next to the play button, like Apple's artist page
+                            Button { let q = shown.shuffled(); if let f = q.first { m.play(f, in: q) } } label: {
+                                Image(systemName: "shuffle").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                                    .frame(width: 48, height: 48).background(Circle().fill(glass))
+                            }.buttonStyle(.plain).disabled(shown.isEmpty)
                         }
                     }.padding(.bottom, 10)
                 }.frame(maxWidth: .infinity).frame(height: 560).clipped()
