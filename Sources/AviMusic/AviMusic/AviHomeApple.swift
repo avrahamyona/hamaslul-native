@@ -80,7 +80,7 @@ struct AviHomeApple: View {
                     AviMoreFromRow()                                      // row 13: עוד מהאמנים שלך
                     AviItemRow(title: "חדש ופופולרי בישראל", items: AviQueryRows.trending)   // row 14 (approximation)
                     AviItemRow(title: "פלייליסטים לפי סגנון", items: AviQueryRows.genres)    // row 15 (approximation)
-                    AviItemRow(title: "לפי מצב הרוח עכשיו", items: AviQueryRows.byHour)      // row 16 (time of day, approximation)
+                    AviItemRow(title: "לפי מצב הרוח עכשיו", items: AviQueryRows.byHour, keepOrder: true)   // row 16, the home's last row (G72 item 2: the page ends here)
                 }
                 .padding(.bottom, 190)
             }
