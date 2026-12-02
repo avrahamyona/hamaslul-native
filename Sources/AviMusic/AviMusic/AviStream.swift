@@ -13,6 +13,7 @@ final class YTFormat {
 enum YTExtract {
     struct Client {
         let name: String; let version: String; let id: String; let ua: String; let extra: [String: Any]
+        var embedUrl: String? = nil   // embedded clients: context.thirdParty.embedUrl (base; the video id is appended)
     }
     static let key = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
     static let clients: [Client] = [
@@ -25,6 +26,19 @@ enum YTExtract {
         Client(name: "ANDROID", version: "20.10.38", id: "3",
                ua: "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
                extra: ["androidSdkVersion": 34, "osName": "Android", "osVersion": "14"]),
+        // G71a (user 08:03, "songs that never play"): embedded clients. YouTube often serves official/label
+        // videos to API clients ONLY with ciphered formats - the url != nil filter below then finds nothing
+        // and the song can never play when the workers are bot-walled. Embedded players usually still get
+        // direct urls, and TVHTML5_SIMPLY also plays most age/login-restricted videos (LOGIN_REQUIRED).
+        // Standard yt-dlp fallback strategy, from the phone's own home IP.
+        Client(name: "WEB_EMBEDDED_PLAYER", version: "1.20261126.01.00", id: "56",
+               ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+               extra: ["clientScreen": "EMBED"],
+               embedUrl: "https://www.youtube.com/embed/"),
+        Client(name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER", version: "2.0", id: "85",
+               ua: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)",
+               extra: ["clientScreen": "EMBED"],
+               embedUrl: "https://www.youtube.com/embed/"),
     ]
 
     static func resolve(_ vid: String) async -> YTFormat? {
@@ -37,7 +51,9 @@ enum YTExtract {
             req.setValue(c.version, forHTTPHeaderField: "X-YouTube-Client-Version")
             var client: [String: Any] = ["clientName": c.name, "clientVersion": c.version, "hl": "en"]
             for (k, v) in c.extra { client[k] = v }
-            let body: [String: Any] = ["context": ["client": client], "videoId": vid, "contentCheckOk": true, "racyCheckOk": true]
+            var context: [String: Any] = ["client": client]
+            if let e = c.embedUrl { context["thirdParty"] = ["embedUrl": e + vid] }   // G71a
+            let body: [String: Any] = ["context": context, "videoId": vid, "contentCheckOk": true, "racyCheckOk": true]
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
             guard let (d, r) = try? await URLSession.shared.data(for: req),
                   (r as? HTTPURLResponse)?.statusCode == 200,
