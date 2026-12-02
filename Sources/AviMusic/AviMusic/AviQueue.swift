@@ -14,26 +14,10 @@ private struct AviQueueScrollKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-// G75-fix (CI screenshot s0549-queue): the fixed 232pt bottom margin was an ESTIMATE and fell short of the real
-// controls block, so the last rows ("הוספת שירים לתור", the 0:00 times) slid under the pinned controls. The controls
-// now REPORT their measured height and the list's bottom margin follows it - no estimate anywhere.
-private struct AviQueueControlsHKey: PreferenceKey {
-    static var defaultValue: CGFloat = 232
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-// G63: Apple's AutoMix pill glyph is a toggle-capsule with a knob; no SF Symbol exists for it, so it is drawn.
-struct AviMixGlyph: View {
-    var on: Bool
-    var color: Color
-    var body: some View {
-        Capsule().stroke(color, lineWidth: 1.8)
-            .frame(width: 26, height: 15)
-            .overlay(alignment: on ? .trailing : .leading) {
-                Circle().fill(color).frame(width: 9, height: 9).padding(3)
-            }
-    }
-}
+// G96 (user 19:08, via main, approved mock queue-mock): 1:1 Apple Music queue - "הבא בתור" heading (no ניקוי
+// button, no red delete circles; removal is a swipe), shuffle/repeat/∞ pills (the AutoMix pill is gone from the
+// mock; the autoMixOn flag itself is untouched), and the controls sit in a bottom safeAreaInset so rows can never
+// slide under them. That inset replaces the measured-height machinery (AviQueueControlsHKey + contentMargins).
 
 struct QueueView: View {
     @EnvironmentObject var m: AviModel
@@ -41,11 +25,9 @@ struct QueueView: View {
     @StateObject private var tint = AviArtTint()
     @StateObject private var route = AviRouteName()
     @State private var showLyrics = false
-    @State private var confirmClear = false
     @State private var scrub: Double? = nil
     @State private var barDown = false
     @State private var currentY: CGFloat = 1000
-    @State private var controlsH: CGFloat = 232   // replaced by the controls' MEASURED height on first layout (G75)
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
     private var fg: Color { .white }
@@ -72,8 +54,9 @@ struct QueueView: View {
                 topBar.padding(.top, geo.safeAreaInsets.top)   // the chevron clears the status bar
                 list
             }
-            .overlay(alignment: .bottom) { bottomControls(geo) }
-            .onPreferenceChange(AviQueueControlsHKey.self) { controlsH = $0 }   // ancestor of both the list and the overlay, so the measured height reaches the state
+            // G96: the controls live in the safe-area inset, not an overlay - the list ends ABOVE them, so the
+            // progress bar, times and "+" can never overlap "הוספת שירים לתור" again (the G75 estimate race).
+            .safeAreaInset(edge: .bottom) { bottomControls(geo) }
         }
         .background { bg }
         .onAppear { if let t = m.current { tint.load(t) } }
@@ -81,10 +64,6 @@ struct QueueView: View {
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.colorScheme, .dark)   // player is always dark with white text (G60)
         .sheet(isPresented: $showLyrics) { LyricsView().presentationDragIndicator(.visible) }
-        .confirmationDialog("לנקות את התור?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("נקה תור", role: .destructive) { m.clearQueue() }
-            Button("ביטול", role: .cancel) {}
-        }
     }
 
     // Pinned strip: chevron closes; when the current song scrolls away it collapses into a mini row here (OBSERVED qf_32.5).
@@ -148,9 +127,15 @@ struct QueueView: View {
         }.buttonStyle(.plain)
     }
 
-    // User 00:18: repeat, ∞ autoplay, AutoMix (right-to-left); the shuffle pill was removed.
+    // G96 (approved mock): shuffle, repeat, ∞ autoplay. The AutoMix pill is REMOVED from this row per the mock
+    // (the autoMixOn flag and its mixing engine stay untouched). This supersedes the 00:18 no-shuffle spec.
     private var pillsRow: some View {
         HStack(spacing: 14) {
+            pill(active: m.shuffleOn, action: { m.toggleShuffle() }) {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(m.shuffleOn ? Color(white: 0.16) : fg)
+            }
             pill(active: m.repeatMode != .off, action: { m.cycleRepeat() }) {
                 Image(systemName: m.repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.system(size: 17, weight: .semibold))
@@ -160,9 +145,6 @@ struct QueueView: View {
                 Image(systemName: "infinity")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(m.autoplayOn ? Color(white: 0.16) : fg)
-            }
-            pill(active: m.autoMixOn, action: { m.autoMixOn.toggle() }) {
-                AviMixGlyph(on: m.autoMixOn, color: m.autoMixOn ? Color(white: 0.16) : .white)
             }
         }
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 2)
@@ -183,6 +165,9 @@ struct QueueView: View {
         .buttonStyle(.plain)
         .listRowBackground(Color.clear).listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {   // G96: swipe-to-remove replaces the red circles (RTL leading = the natural swipe side)
+            Button(role: .destructive) { m.removeFromQueue(at: IndexSet([i])) } label: { Label("הסרה", systemImage: "trash") }
+        }
     }
 
     private func historyRow(_ t: AviTrack) -> some View {
@@ -198,11 +183,14 @@ struct QueueView: View {
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
     }
 
+    // G96 (approved mock): "הבא בתור", and the ניקוי button is GONE (removal is a per-row swipe). When autoplay
+    // is on, a small gray note under the heading says so, like the mock's "השמעה אוטומטית פעילה".
     private var queueHeader: some View {
-        HStack {
-            Text("תור").font(.system(size: 22, weight: .bold)).foregroundStyle(fg)
-            Spacer()
-            Button("ניקוי") { confirmClear = true }.font(.system(size: 15, weight: .semibold)).foregroundStyle(tint.light)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("הבא בתור").font(.system(size: 22, weight: .bold)).foregroundStyle(fg)
+            if m.autoplayOn {
+                Text("השמעה אוטומטית פעילה").font(.system(size: 13)).foregroundStyle(sub)
+            }
         }
         .padding(.top, 8).textCase(nil)
     }
@@ -211,7 +199,7 @@ struct QueueView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Image(systemName: "infinity").font(.system(size: 17, weight: .bold))
-                Text("הפעלה אוטומטית").font(.system(size: 20, weight: .bold))
+                Text("השמעה אוטומטית").font(.system(size: 20, weight: .bold))   // G96: the mock's heading (was "הפעלה אוטומטית")
             }.foregroundStyle(fg)
             Text("מוזיקה דומה תמשיך להיות מופעלת").font(.system(size: 13)).foregroundStyle(sub)
         }
@@ -252,17 +240,19 @@ struct QueueView: View {
                 }
                 if !queueRows.isEmpty {
                     Section(header: queueHeader) {
+                        // G96 (approved mock): NO permanent red delete circles - the drag handles stay always-on,
+                        // removal is a destructive SWIPE on the row itself.
                         ForEach(queueRows, id: \.self) { i in queueRow(i) }
+                            .deleteDisabled(true)
                             .onMove { from, to in moveRows(from: from, to: to, map: queueRows) }
-                            .onDelete { del in m.removeFromQueue(at: IndexSet(del.map { queueRows[$0] })) }
                     }
                 }
                 Section { addRow.moveDisabled(true).deleteDisabled(true) }
                 if m.autoplayOn && !autoRows.isEmpty {
                     Section(header: autoplayHeader) {
                         ForEach(autoRows, id: \.self) { i in queueRow(i) }
+                            .deleteDisabled(true)
                             .onMove { from, to in moveRows(from: from, to: to, map: autoRows) }
-                            .onDelete { del in m.removeFromQueue(at: IndexSet(del.map { autoRows[$0] })) }
                     }
                 }
             }
@@ -270,7 +260,6 @@ struct QueueView: View {
             .scrollContentBackground(.hidden)
             .environment(\.editMode, .constant(.active))   // drag handles always visible, like Apple (G45)
             .coordinateSpace(name: "qscroll")
-            .contentMargins(.bottom, controlsH + 8, for: .scrollContent)   // G75-fix: MEASURED controls height + 8pt breathing - every row scrolls fully clear (was fixed 232 ESTIMATE, s0549 overlap)
             .onPreferenceChange(AviQueueScrollKey.self) { currentY = $0 }
             .onAppear { proxy.scrollTo("qCurrent", anchor: .top) }   // ESTIMATE: lands the current row at the top; history waits above
         }
@@ -319,17 +308,9 @@ struct QueueView: View {
             }.padding(.horizontal, geo.size.width * 0.06).foregroundStyle(Color.white).environment(\.layoutDirection, .leftToRight)
             Spacer().frame(height: 10)   // 0.5.48-fix: FIXED height - a flexible Spacer let the overlay take the full screen height and scattered the controls (builder's diagnosis, CI screenshot s0548-queue)
         }
-        .fixedSize(horizontal: false, vertical: true)   // the overlay pins this block at its ideal height, bottom-aligned
-        .padding(.bottom, geo.safeAreaInsets.bottom)   // G67-fix: the controls clear the home indicator
-        .background { GeometryReader { p in Color.clear.preference(key: AviQueueControlsHKey.self, value: p.size.height) } }   // G75: report the measured block height (padding included)
-        .background {   // G67-fix: soft fade over the rows scrolling underneath - no hard dark boundary ("הפס השחור")
-            LinearGradient(stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .black.opacity(0.45), location: 0.35),
-                .init(color: .black.opacity(0.62), location: 1)
-            ], startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea(edges: .bottom)
-        }
+        .fixedSize(horizontal: false, vertical: true)   // the inset pins this block at its ideal height, bottom-aligned
+        // G96: no black fade and no measured-height reporting - nothing scrolls under the controls any more, and
+        // the page's continuous cover-tint background shows through behind them (the mock has no black strip).
     }
 
     private var bg: some View {   // same blurred-cover treatment as the player (G57/G60)
@@ -343,8 +324,9 @@ struct QueueView: View {
                     }
                 }.id(m.current?.thumb).transition(.opacity)
             }.clipped()
-            Color.black.opacity(0.40)
-            LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .center, endPoint: .bottom)
+            // G96 (approved mock): a CONTINUOUS cover tint top-to-bottom - softened so it never reads as full black.
+            Color.black.opacity(0.30)
+            LinearGradient(colors: [.clear, tint.color.opacity(0.30)], startPoint: .center, endPoint: .bottom)
         }.ignoresSafeArea()
     }
 }
