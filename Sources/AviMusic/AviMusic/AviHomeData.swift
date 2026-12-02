@@ -6,7 +6,7 @@ import SwiftUI
 // trending, Replay), the row is an APPROXIMATION and the code comment says so. Rows rotate daily (seeded by the date).
 
 enum AviDaily {
-    static var day: Int { Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0 }
+    static var day: Int { AviHomeSlot.ordinal }   // G76: seeded picks rotate at the 06/15/18 slots (Asia/Jerusalem), not daily
     /// Same order all day, different tomorrow. Seeded SplitMix64.
     static func shuffled<T>(_ a: [T], salt: Int = 0) -> [T] {
         var s = UInt64(truncatingIfNeeded: day &* 2654435761 &+ salt &* 40503)
@@ -83,7 +83,7 @@ enum AviDaily {
 
 enum AviHomeSeeds {
     /// Artists by taste weight: listening seconds + starred artists + starred songs (AviTaste, G48).
-    @MainActor static func topArtists(liked: [AviTrack] = []) -> [String] { AviTaste.topArtists(liked: liked) }
+    @MainActor static func topArtists(liked: [AviTrack] = []) -> [String] { AviHomeFreezeStore.shared.artists(liked: liked) }   // G76: frozen per slot
     static func artist(_ name: String) async -> AviArtist? {
         let want = AviAPI.norm(name)
         return await AviAPI.searchArtists(name).prefix(5).first { AviAPI.norm($0.name) == want }
@@ -187,10 +187,9 @@ struct AviMoreLikeRow: View {
 struct AviFansRow: View {
     @EnvironmentObject var m: AviModel
     let slot: Int
-    @ObservedObject private var stats = AviStats.shared
-    @ObservedObject private var stars = AviStarStore.shared
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76
     var body: some View {
-        let names = Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(6))
+        let names = Array(freeze.artists(liked: m.lib.liked).prefix(6))
         let rot = AviDaily.shuffled(names, salt: 5)
         if rot.indices.contains(slot) {
             AviAlbumShelf(title: "מעריצי \(rot[slot]) אוהבים גם") { await AviHomeSeeds.albumsLike(rot[slot]) }.id(rot[slot])
@@ -201,9 +200,9 @@ struct AviFansRow: View {
 // Row 8: new items from his artists (newest by YEAR; the catalogue has no day).
 struct AviNewItemsRow: View {
     @EnvironmentObject var m: AviModel
-    @ObservedObject private var stars = AviStarStore.shared
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76
     var body: some View {
-        let names = Array(AviDaily.shuffled(Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(12)), salt: 8).prefix(10))
+        let names = Array(AviDaily.shuffled(Array(freeze.artists(liked: m.lib.liked).prefix(12)), salt: 8).prefix(10))
         if !names.isEmpty { AviAlbumShelf(title: "חדש") { await AviHomeSeeds.newest(names) }.id(names.joined()) }
     }
 }
@@ -211,9 +210,9 @@ struct AviNewItemsRow: View {
 // Row 13: more albums from his artists.
 struct AviMoreFromRow: View {
     @EnvironmentObject var m: AviModel
-    @ObservedObject private var stars = AviStarStore.shared
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76
     var body: some View {
-        let names = Array(AviDaily.shuffled(Array(AviHomeSeeds.topArtists(liked: m.lib.liked).prefix(10)), salt: 13).prefix(5))
+        let names = Array(AviDaily.shuffled(Array(freeze.artists(liked: m.lib.liked).prefix(10)), salt: 13).prefix(5))
         if !names.isEmpty { AviAlbumShelf(title: "עוד מהאמנים שלך") { AviDaily.shuffled(await AviHomeSeeds.more(names), salt: 14) }.id(names.joined()) }
     }
 }
@@ -229,13 +228,8 @@ struct AviFavArtistsRow: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 16) {
                         ForEach(stars.artistValues) { a in
-                            Button {
-                                Task {
-                                    let key = AviAPI.norm(a.name)
-                                    let l = await AviAPI.search(a.name).filter { AviAPI.norm($0.artist).contains(key) && $0.dur > 60 && $0.dur < 900 }.shuffled()
-                                    if let f = l.first { m.play(f, in: Array(l.prefix(30))) } else { m.flash("לא נמצאו שירים לאמן") }
-                                }
-                            } label: {
+                            // G79 (user 17:33, via main): the tap opens the artist page (it used to play a mix)
+                            NavigationLink(value: a) {
                                 VStack(spacing: 6) { Cover(url: a.avatar, size: 130, round: true); Text(a.name).font(.system(size: 14)).lineLimit(1).frame(width: 130) }
                             }.buttonStyle(.aviPress)
                         }
@@ -268,7 +262,9 @@ struct AviItemRow: View {
 // G72 (user 8:10, item 3): a second square with a listening summary (his earlier explanation), living gradient under his G62 conditions.
 struct AviReplayRow: View {
     @ObservedObject private var stats = AviStats.shared
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76: frozen per slot; live stats are the fallback before the first snapshot
     private var tracks: [AviTrack] {
+        if !freeze.frozenSongs.isEmpty { return freeze.frozenSongs.prefix(30).map { AviTrack(id: $0.id, title: $0.title, artist: $0.artist) } }
         var agg: [String: AviStats.SongStat] = [:]
         for months in stats.songs.values { for (id, s) in months {
             var x = agg[id] ?? AviStats.SongStat(title: s.title, artist: s.artist, seconds: 0, plays: 0); x.seconds += s.seconds; x.plays += s.plays; agg[id] = x } }
@@ -281,7 +277,7 @@ struct AviReplayRow: View {
     var body: some View {
         if tracks.count >= 5 {
             VStack(alignment: .leading, spacing: 12) {
-                AviLinkHeader(title: "הפעלה חוזרת", items: [replayItem])
+                AviLinkHeader(title: "Replay", items: [replayItem])   // G82 (user 17:36): English, like Apple. The summary square waits for his design - do not touch it.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 13) {
                         NavigationLink { AviItemListPage(item: replayItem).aviZoomDestination(id: "mix-\(replayItem.id)") } label: { AviBigCard(item: replayItem).aviZoomSource(id: "mix-\(replayItem.id)") }.buttonStyle(.aviPress)   // G61 zoom
@@ -297,13 +293,19 @@ struct AviReplayRow: View {
 // Information card (no tap action); living gradient per his G62 conditions, static under Reduce Motion.
 struct AviListenSummaryCard: View {
     @ObservedObject private var stats = AviStats.shared
-    private var totalSeconds: Double { stats.songs.values.reduce(0) { a, m in a + m.values.reduce(0) { $0 + $1.seconds } } }
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76: frozen per slot; live stats are the fallback before the first snapshot
+    private var totalSeconds: Double {
+        if !freeze.snap.slot.isEmpty { return freeze.snap.songs.reduce(0) { $0 + $1.seconds } }
+        return stats.songs.values.reduce(0) { a, m in a + m.values.reduce(0) { $0 + $1.seconds } }
+    }
     private var topArtist: String? {
+        if !freeze.snap.slot.isEmpty { return freeze.snap.artistTotals.max { $0.value < $1.value }?.key }
         var t: [String: Double] = [:]
         for (_, m) in stats.artists { for (a, s) in m { t[a, default: 0] += s } }
         return t.max { $0.value < $1.value }?.key
     }
     private var topSong: (String, Int)? {
+        if !freeze.snap.slot.isEmpty { return freeze.snap.songs.max { $0.plays < $1.plays }.map { ($0.title, $0.plays) } }
         var agg: [String: (String, Int)] = [:]
         for (_, m) in stats.songs { for (id, s) in m { let x = agg[id] ?? (s.title, 0); agg[id] = (x.0, x.1 + s.plays) } }
         return agg.max { $0.value.1 < $1.value.1 }.map { ($0.value.0, $0.value.1) }
@@ -326,6 +328,53 @@ struct AviListenSummaryCard: View {
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: 238, height: 318).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+    }
+}
+
+// G80 (user 17:34, via main): rows of recommended SONGS in the style of what he hears - the seeds vary per slot
+// (not a fixed artist), and the lists refresh only at the G76 slot points (they live in the frozen snapshot).
+// G81 (user 17:35, via main): the title is "מעריצי <אמן> אוהבים" with the artist's round photo at its end;
+// tapping the title or the photo opens the artist page (resolved async - the row stores only the name).
+struct AviRecommendedRow: View {
+    @EnvironmentObject var m: AviModel
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared
+    @ObservedObject private var photos = AviArtistPhotos.shared
+    let index: Int
+    @State private var artist: AviArtist?
+    private var row: AviRecRow? { freeze.snap.recRows.indices.contains(index) ? freeze.snap.recRows[index] : nil }
+    var body: some View {
+        if let row, row.tracks.count >= 6 {
+            VStack(alignment: .leading, spacing: 12) {
+                header(row.artist)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(row.tracks) { t in
+                            Button { m.play(t, in: row.tracks) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Art(t: t, size: 140, drift: true).frame(width: 140, height: 140).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    Text(t.title).font(.system(size: 14)).lineLimit(1).frame(width: 140, alignment: .leading)
+                                    Text(t.artist).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading)
+                                }
+                            }.buttonStyle(.aviPress)
+                        }
+                    }.padding(.horizontal, 20).scrollTargetLayout()
+                }.scrollTargetBehavior(.viewAligned)
+            }.aviFadeIn()
+            .onAppear { AviArtistPhotos.shared.load(row.artist) }
+            .task { if artist == nil { artist = await AviHomeSeeds.artist(row.artist) } }
+        }
+    }
+    @ViewBuilder private func header(_ name: String) -> some View {
+        let label = HStack(spacing: 10) {
+            Text("מעריצי \(name) אוהבים").font(.system(size: 22, weight: .bold))
+            Spacer()
+            Cover(url: photos.url(name), size: 30, round: true)   // circle = artist
+        }.padding(.horizontal, 20).contentShape(Rectangle())
+        if let artist {
+            NavigationLink(value: artist) { label }.buttonStyle(.plain)   // title AND photo open the artist page (G81)
+        } else {
+            label   // not resolved yet - shows but does not navigate
+        }
     }
 }
 
@@ -381,8 +430,9 @@ enum AviQueryRows {
 struct AviByArtistRow: View {
     @EnvironmentObject var m: AviModel
     @ObservedObject private var photos = AviArtistPhotos.shared
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76
     var body: some View {
-        let names = Array(AviTaste.topArtists(liked: m.lib.liked).prefix(10))
+        let names = Array(freeze.artists(liked: m.lib.liked).prefix(10))
         if names.count >= 3 {
             VStack(alignment: .leading, spacing: 12) {
                 AviLinkHeader(title: "שירים לפי אמנים", items: names.map { AviShelfItem(title: $0, artists: [$0], hue: aviRowPalette[0], query: $0) })
