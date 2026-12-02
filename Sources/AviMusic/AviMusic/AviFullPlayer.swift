@@ -5,6 +5,14 @@ import SwiftUI
 // Changes vs G30/G38: art 88% width with 8pt radius, "..." and star plain (no circles), thin 3pt progress bar, three bottom icons
 // (lyrics, route with device name, queue), sleep timer moved into the "..." menu. Playback code untouched. Uncompiled.
 
+// G66 (user approved 07:00, via main): open/close now matches Apple Music exactly (OBSERVED video-eab16557, 15 fps):
+// the WHOLE page slides up over the static home with its contents at final size from the first frame (no zoom, no fade,
+// no art morph; ≈0.2-0.3 s), and closes with the same slide down. That is the native fullScreenCover animation, so the
+// G61 zoom layer (appeared / scaleEffect 0.12 / opacity / mini-art anchor / AviZoomBridge) is DELETED entirely.
+// The swipe-to-close is now an interactive drag that follows the finger (same upper-60% start zone as G59b); on release,
+// 120pt+ or a fling dismisses (the cover slides down from the current offset - ESTIMATE: SwiftUI animates the removal
+// from the view's current animated state), otherwise it springs back. Uncompiled - the builder's CI is the first compile.
+
 // G60: Apple-style bar (OBSERVED in ab8bfd06): thin translucent capsule, no thumb; while touched it grows ~2.6x and the fill turns pure white.
 // Touch is relative: dragging moves from the current position, a plain tap does not seek. Heights are ESTIMATES (idle 5pt, touched 13pt).
 struct AviThinBar: View {
@@ -51,16 +59,9 @@ struct FullPlayer: View {
     @State private var artistPop = UserDefaults.standard.string(forKey: "aviShot") == "playerpop"   // CI screenshot only
     @State private var albumSub: String? = nil
     @Environment(\.dismiss) private var dismissPlayer
-    @ObservedObject private var zoomBridge = AviZoomBridge.shared   // G61: mini art's global frame for the open/close zoom
-    @State private var appeared = false                             // G61: the player grows out of the mini player
+    @State private var dragY: CGFloat = 0        // G66: interactive close drag follows the finger
 
     private func fmt(_ s: Double) -> String { let t = Int(max(0, s)); return String(format: "%d:%02d", t / 60, t % 60) }
-    // G61: close reverses the open zoom (shrink back toward the mini player), then dismisses.
-    private func closePlayer() {
-        if reduceMotion { dismissPlayer(); return }
-        withAnimation(.easeIn(duration: 0.24)) { appeared = false }
-        Task { try? await Task.sleep(nanoseconds: 240_000_000); dismissPlayer() }
-    }
     // G60: the player is always dark with white text (user 23:54); the cover blur gets a dark overlay so white stays readable on light covers.
     private var dark: Bool { true }
     private var fg: Color { .white }
@@ -77,14 +78,10 @@ struct FullPlayer: View {
         GeometryReader { geo in
             let s = min(1.1, max(0.82, geo.size.height / 844))     // vertical scale vs the 844pt reference
             let side = geo.size.width * 0.876
-            let pf = geo.frame(in: .global)
-            let ma = zoomBridge.miniArt
-            let zoomAnchor: UnitPoint = ma == .zero ? .center : UnitPoint(x: (ma.midX - pf.minX) / max(pf.width, 1), y: (ma.midY - pf.minY) / max(pf.height, 1))   // G61
             VStack(spacing: 0) {
                 Capsule().fill(sub.opacity(0.6)).frame(width: 36, height: 5).padding(.top, 8)
-                    .frame(maxWidth: .infinity).padding(.bottom, 18).contentShape(Rectangle())   // G59: a full-screen cover has no swipe-to-dismiss, so the handle area dismisses (tap or drag down)
-                    .onTapGesture { closePlayer() }   // G61: animated close
-                    .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 80 { closePlayer() } })
+                    .frame(maxWidth: .infinity).padding(.bottom, 18).contentShape(Rectangle())   // G59: handle area; G66: tap closes (native slide down)
+                    .onTapGesture { dismissPlayer() }   // G66: plain dismiss, the cover animates itself
                 if let t = m.current {
                     Spacer().frame(height: 30 * s)
                     ZStack {
@@ -198,16 +195,25 @@ struct FullPlayer: View {
                     Spacer(minLength: 8)
                 }
             }.frame(maxWidth: .infinity)
-            // G61: song change crossfades cover/title/artist (their .id changes); open/close zooms from/toward the mini art.
+            // G61: song change crossfades cover/title/artist (their .id changes). G66: no open/close zoom - the cover slide is the whole animation.
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: m.current?.id)
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.12, anchor: zoomAnchor)
-            .opacity(appeared ? 1 : 0)
             .contentShape(Rectangle())
-            // G59b: swipe down anywhere in the upper ~60% (handle, cover, title row) closes the player. It must START above the time bar, so the scrubber,
-            // transport buttons, volume bar and bottom icons never trigger it. Mostly-vertical (dy > 1.6 x |dx|) and 100pt+, so horizontal scrubbing and taps are unaffected.
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
-                if v.startLocation.y < geo.size.height * 0.60, v.translation.height > 100, v.translation.height > abs(v.translation.width) * 1.6 { closePlayer() }   // G61: animated close
-            })
+            // G66: interactive close drag. Tracks the finger when it STARTS in the upper ~60% (G59b's zone, so the scrubber,
+            // transport, volume and bottom icons never trigger it; child gestures there win anyway). Release past 120pt or
+            // with a fling dismisses; otherwise the page springs back to 0.
+            .gesture(DragGesture(minimumDistance: 10)
+                .onChanged { v in
+                    guard v.startLocation.y < geo.size.height * 0.60 else { return }
+                    dragY = max(0, v.translation.height)
+                }
+                .onEnded { v in
+                    guard v.startLocation.y < geo.size.height * 0.60 else { dragY = 0; return }
+                    if v.translation.height > 120 || v.predictedEndTranslation.height > 400 {   // ESTIMATE thresholds
+                        dismissPlayer()   // the cover slides down from the current offset (ESTIMATE: continuity)
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragY = 0 }
+                    }
+                })
         }
         .contentShape(Rectangle()).onTapGesture { if artistPop { artistPop = false } }
         .background {   // G57: blurred cover colours (v4), the old flat wash stays underneath as fallback
@@ -222,10 +228,8 @@ struct FullPlayer: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .center, endPoint: .bottom)
             }.ignoresSafeArea().animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: m.current?.id)   // G61
         }
-        .onAppear {
-            if let t = m.current { tint.load(t) }
-            if reduceMotion { appeared = true } else { withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { appeared = true } }   // G61: open zoom
-        }
+        .offset(y: dragY)   // G66: the whole page moves with the finger, background included
+        .onAppear { if let t = m.current { tint.load(t) } }
         .onChange(of: m.current?.id) { _ in if let t = m.current { withAnimation(.easeInOut(duration: 0.3)) { tint.load(t) } } }
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.colorScheme, .dark)   // G60: always dark, white text
