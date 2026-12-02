@@ -21,6 +21,12 @@ enum AviHomeSlot {
         return f.string(from: c.date(byAdding: .hour, value: slotHour, to: slotDay)!)
     }
 
+    /// The slot's anchor hour (6, 15 or 18) - the mood row's leading tile follows this, not the live clock (G76 q2).
+    static var anchorHour: Int {
+        let hour = cal.component(.hour, from: Date())
+        return hour < 6 ? 18 : (hour < 15 ? 6 : (hour < 18 ? 15 : 18))
+    }
+
     /// Monotonically increasing number per slot - the shuffle seed (AviDaily.day), so every seeded pick is
     /// stable inside a slot and rotates exactly at the boundaries.
     static var ordinal: Int {
@@ -47,6 +53,7 @@ struct AviHomeSnapshot: Codable {
     var songs: [AviFrozenSong] = []          // aggregated stats across all months, sorted by plays then seconds (Replay + summary)
     var mostPlayed: [AviTrack] = []          // history-count leaders for the "המושמעים ביותר שלך" card
     var recRows: [AviRecRow] = []            // G80+G81: style-similar recommended rows, one per seed artist, built async per slot (old saved blobs simply fail decode and re-capture)
+    var popular: [AviTrack] = []             // G86: "פופולרי" - YouTube IL trends, fetched once per slot
 }
 
 struct AviRecRow: Codable {
@@ -87,9 +94,12 @@ struct AviRecRow: Codable {
         let seeds = Array(snap.songs.prefix(12))
         let exclude = Set(history.map { $0.id })
         Task {
-            let rows = await Self.buildRecommended(seeds: seeds, excluding: exclude)
-            guard snap.slot == slot, snap.recRows.isEmpty, !rows.isEmpty else { return }
-            snap.recRows = rows
+            async let rec = Self.buildRecommended(seeds: seeds, excluding: exclude)
+            async let pop = AviAPI.trending()          // G86: one trends fetch per slot
+            let (rows, popular) = await (rec, pop)
+            guard snap.slot == slot else { return }
+            if snap.recRows.isEmpty, !rows.isEmpty { snap.recRows = rows }
+            if snap.popular.isEmpty, !popular.isEmpty { snap.popular = popular }
             save()
         }
     }
