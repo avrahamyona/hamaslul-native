@@ -87,10 +87,6 @@ struct AviSearchB: View {
                     // G90 (user 17:44, approved mock): magnifier at the RIGHT end, Apple's placeholder text, a mic at
                     // the left end (X replaces it once there is text), and a "ביטול" that narrows the field.
                     HStack(spacing: 10) {
-                        if searching {
-                            Button("ביטול") { cancel() }.font(.system(size: 16)).foregroundStyle(aviRed)
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
-                        }
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(.secondary)
                             TextField("אמנים, שירים, מילים ועוד", text: $q)
@@ -109,14 +105,20 @@ struct AviSearchB: View {
                         }
                         .padding(.horizontal, 10).padding(.vertical, 9)
                         .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        // G93 (user 19:05, via main): ביטול sits at the field's LEFT (trailing) end, as in the approved
+                        // mock and Apple - it was on the wrong side. The field narrows as it slides in.
+                        if searching {
+                            Button("ביטול") { cancel() }.font(.system(size: 16)).foregroundStyle(aviRed)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
                     }
                     .padding(.horizontal, 16)
                     .animation(.easeInOut(duration: 0.2), value: searching)
-                    if searching { sourcePicker }   // mock 2: "אבי מיוזיק" / "הספרייה שלך" under the field
+                    if searching { sourcePicker.transition(.opacity) }   // mock 2: "אבי מיוזיק" / "הספרייה שלך" under the field
                     if sourceLib && !q.isEmpty { libraryResults }
                     else if !searched {
-                        if searching && !q.isEmpty { suggestionList }   // typing: live suggestions (mock 2)
-                        else { AviSearchHome(showRecents: searching) { s in pick(s) } }   // rest: categories only (mock 1); focused-empty: recents (mock 3)
+                        if searching && !q.isEmpty { suggestionList.transition(.opacity) }   // typing: live suggestions (mock 2)
+                        else { AviSearchHome(showRecents: searching) { s in pick(s) }.transition(.opacity) }   // rest: categories only (mock 1); focused-empty: recents (mock 3)
                     }
                     if !sourceLib && searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -363,8 +365,11 @@ private extension Text {
         let engine = AVAudioEngine(); self.engine = engine
         let request = SFSpeechAudioBufferRecognitionRequest(); self.request = request
         request.shouldReportPartialResults = true
+        // G99 (user 19:12, via main): .record STOLE the session from the player - after one dictation every
+        // song failed silently (G65 hides the error). .playAndRecord lets playback continue (ducked) while
+        // dictating, and stop() hands the session back. .defaultToSpeaker keeps the mic from routing to the receiver.
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
+        try? session.setCategory(.playAndRecord, mode: .default, options: [.duckOthers, .defaultToSpeaker])
         try? session.setActive(true)
         task = recognizer?.recognitionTask(with: request) { result, error in
             if let text = result?.bestTranscription.formattedString { Task { @MainActor in onText(text) } }
@@ -384,6 +389,9 @@ private extension Text {
         engine?.inputNode.removeTap(onBus: 0); engine?.stop()
         request?.endAudio(); task?.cancel()
         engine = nil; request = nil; task = nil; hearing = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // G99: hand the session back to the player exactly as it configures it (AviModel.configureSession).
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
     }
 }
