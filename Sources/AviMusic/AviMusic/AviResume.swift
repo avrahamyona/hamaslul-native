@@ -56,6 +56,7 @@ extension AviModel {
         index = p.index
         pauseAfterLoad = p.position
         position = p.position
+        resumedFromColdStart = true   // G97: the home shows an explicit "continue" banner - the mini's play button also resumes (toggle re-asserts the session, G99)
         load(p.queue[p.index])
     }
 }
