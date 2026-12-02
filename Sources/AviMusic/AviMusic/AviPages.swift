@@ -64,9 +64,10 @@ struct AviSearchB: View {
     @State private var albums: [AviAlbumRef] = []
     @State private var busy = false
     @State private var searched = false
-    @State private var lyricHits: [AviLyricHit] = []
-    @State private var lyricQuery = ""
     @State private var filter: AviSearchFilter = .all
+    @State private var debounceTask: Task<Void, Never>?   // G73א: as-you-type debounce, restarted on every keystroke
+    @State private var searchTask: Task<Void, Never>?     // G73א: the in-flight search; cancelled by the next keystroke
+    @State private var lastTerm = ""                      // G73: the term the visible results belong to (echo guard)
     @FocusState private var fieldFocused: Bool   // G69: the only focus path is an explicit tap on the field
 
     var body: some View {
@@ -84,7 +85,7 @@ struct AviSearchB: View {
                             .submitLabel(.search)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                            .onSubmit { let s = q.trimmingCharacters(in: .whitespaces); if !s.isEmpty { runSearch(s) } }
+                            .onSubmit { submit() }
                         if !q.isEmpty {
                             Button { q = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundStyle(.secondary) }
                         }
@@ -92,7 +93,7 @@ struct AviSearchB: View {
                     .padding(.horizontal, 10).padding(.vertical, 9)
                     .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .padding(.horizontal, 16)
-                    if !searched { AviSearchHome { s in q = s; runSearch(s) } }
+                    if !searched { AviSearchHome { s in pick(s) } }
                     if searched && (!songs.isEmpty || !albums.isEmpty || !artists.isEmpty) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 10) {
@@ -103,7 +104,7 @@ struct AviSearchB: View {
                         }.animation(.easeInOut(duration: 0.15), value: filter)
                     }
                     if busy { ProgressView().frame(maxWidth: .infinity).transition(.opacity) }
-                    if searched && !busy && songs.isEmpty && artists.isEmpty { Text("לא נמצאו תוצאות").foregroundStyle(.secondary).padding(16) }
+                    if searched && !busy && songs.isEmpty && artists.isEmpty && albums.isEmpty { Text("לא נמצאו תוצאות").foregroundStyle(.secondary).padding(16) }
                     if let a = artists.first, filter.showsArtists {
                         NavigationLink(value: a) {
                             HStack(spacing: 12) {
@@ -114,33 +115,6 @@ struct AviSearchB: View {
                         }.buttonStyle(.plain)
                     }
                     if filter.showsAlbums { ReleaseShelf(title: "אלבומים", items: albums) }
-                    if !lyricHits.isEmpty, filter.showsSongs {
-                        Text("שירים לפי מילים").font(.title3.bold()).padding(.horizontal, 16)
-                        ForEach(Array(lyricHits.enumerated()), id: \.offset) { _, h in
-                            Button {
-                                Task {
-                                    if let t = await AviLyricSearch.resolveTrack(h, known: m.lib.history + m.queue) {
-                                        m.play(t)
-                                    } else {
-                                        m.flash("לא נמצאה התאמת שיר מאומתת")
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "quote.bubble.fill")
-                                        .font(.system(size: 17)).foregroundStyle(.white)
-                                        .frame(width: 44, height: 44)
-                                        .background(aviRed.opacity(0.85)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(h.title).font(.headline).foregroundStyle(.primary)
-                                        Text(h.artist).font(.caption).foregroundStyle(.secondary)
-                                        lyricSnippet(h.line, query: lyricQuery).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                    }
-                                    Spacer()
-                                }.padding(.horizontal, 16).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
-                    }
                     if !songs.isEmpty, filter.showsSongs {
                         Text("שירים").font(.title3.bold()).padding(.horizontal, 16)
                         ForEach(songs) { t in TrackRow(t: t, list: [t]).padding(.horizontal, 16) }
@@ -158,37 +132,88 @@ struct AviSearchB: View {
             }
             .navigationTitle("חיפוש")
             .aviTracksScroll(chrome)
-            .onChange(of: q) { if $0.isEmpty { searched = false; songs = []; artists = []; albums = []; lyricHits = [] } }
+            .onChange(of: q) { _, newValue in typed(newValue) }
             .aviDestinations()
         }
     }
-    private func runSearch(_ s: String) {
-        AviSearchHome.remember(s)
-        busy = true; searched = true
-        Task {
-            async let a = AviAPI.searchArtists(s)
-            async let b = AviAPI.searchAlbums(s)
-            async let c = AviAPI.search(s)
-            async let d = AviLyricSearch.search(s, history: m.lib.history)
-            artists = await a; albums = await b; songs = await c
-            lyricHits = AviSearchRank.gateLyrics(await d, songs: songs, query: s)
-            lyricQuery = s
+
+    // G73א (user approved 8:25): search-as-you-type. Every keystroke restarts a 350ms debounce; the previous
+    // debounce AND any in-flight search are cancelled, so stale requests never land over newer results.
+    private func typed(_ raw: String) {
+        let s = raw.trimmingCharacters(in: .whitespaces)
+        if s == lastTerm && !s.isEmpty { return }   // programmatic echo of the current term (recent-query tap / submit set q)
+        debounceTask?.cancel()
+        searchTask?.cancel()
+        if s.isEmpty { searched = false; busy = false; songs = []; artists = []; albums = []; lastTerm = ""; return }
+        lastTerm = s
+        debounceTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            startSearch(s, remember: false)
+        }
+    }
+
+    private func submit() {
+        let s = q.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty else { return }
+        debounceTask?.cancel()
+        startSearch(s, remember: true)   // ESTIMATE choice: only an explicit submit enters the recent-queries list, so typing bursts do not flood it
+    }
+
+    private func pick(_ s: String) {   // a tap on a recent query / home suggestion
+        debounceTask?.cancel()
+        searchTask?.cancel()
+        q = s
+        startSearch(s, remember: false)   // already on the recent list
+    }
+
+    // G73ב: each section renders the moment its own call returns - nothing waits for the slowest source.
+    // G73ד: the last 30 searches (1h) are cached in memory; a repeat or a backspace lands instantly.
+    // G73 (user 8:25): the lyric chain ("שיר מתוך מילים") is REMOVED from the regular search entirely.
+    private func startSearch(_ s: String, remember: Bool) {
+        if remember { AviSearchHome.remember(s) }
+        searched = true
+        lastTerm = s
+        if let hit = AviSearchCache.get(s) {
+            songs = hit.songs; artists = hit.artists; albums = hit.albums
             busy = false
+            return
+        }
+        busy = true
+        songs = []; artists = []; albums = []
+        searchTask = Task {
+            async let alb = AviAPI.searchAlbums(s)
+            async let art = AviAPI.searchArtists(s)
+            async let sng = AviAPI.search(s)
+            let rb = await alb; guard !Task.isCancelled else { return }
+            albums = rb
+            let ra = await art; guard !Task.isCancelled else { return }
+            artists = ra
+            let rc = await sng; guard !Task.isCancelled else { return }
+            songs = rc
+            busy = false
+            AviSearchCache.put(s, songs: rc, artists: ra, albums: rb)
         }
     }
 }
 
-// Lyric-hit snippet: bolds words that lyricMatch counts as anchors (lyricWords), as in the
-// approved mock's bolded snippet. Pure presentation; scoring stays in AviLyricSearch.
-private func lyricSnippet(_ line: String, query: String) -> Text {
-    let anchors = Set(AviLyricSearch.lyricWords(query))
-    let words = line.split(separator: " ").map(String.init)
-    var out = Text("")
-    for (i, w) in words.enumerated() {
-        out = out + (i > 0 ? Text(" ") : Text(""))
-        out = out + (anchors.contains(AviLyrics.normTxt(w)) ? Text(w).bold() : Text(w))
+// G73ד: in-memory cache of the last 30 searches, keyed by the normalized query, 1h TTL (ESTIMATE values).
+private enum AviSearchCache {
+    struct Hit { var songs: [AviTrack]; var artists: [AviArtist]; var albums: [AviAlbumRef]; var at: Date }
+    private static var hits: [String: Hit] = [:]
+    private static var order: [String] = []
+    static func get(_ s: String) -> Hit? {
+        let k = AviAPI.norm(s)
+        guard let h = hits[k], Date().timeIntervalSince(h.at) < 3600 else { return nil }
+        return h
     }
-    return out
+    static func put(_ s: String, songs: [AviTrack], artists: [AviArtist], albums: [AviAlbumRef]) {
+        let k = AviAPI.norm(s)
+        guard !k.isEmpty else { return }
+        hits[k] = Hit(songs: songs, artists: artists, albums: albums, at: Date())
+        order.removeAll { $0 == k }; order.append(k)
+        while order.count > 30 { hits.removeValue(forKey: order.removeFirst()) }
+    }
 }
 
 // G27: Apple Music-style filter chips (#41/#24). Filtering hides sections in place; it never
