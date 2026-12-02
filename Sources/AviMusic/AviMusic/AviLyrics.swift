@@ -170,7 +170,9 @@ struct LyricsView: View {
                                     let d = activeIndex.map { abs(i - $0) } ?? 0
                                     Text(l.text.isEmpty ? "♪" : l.text)
                                         .font(.system(size: 30, weight: .bold))
-                                        .foregroundStyle(synced ? fg.opacity(d == 0 ? 1 : max(0.22, 0.55 - Double(d) * 0.1)) : fg)
+                                        // G96b (user 19:08, approved lyrics mock): the ACTIVE line pops harder -
+                                        // non-active lines fade further, active stays full white.
+                                        .foregroundStyle(synced ? fg.opacity(d == 0 ? 1 : max(0.18, 0.45 - Double(d) * 0.08)) : fg)
                                         .blur(radius: synced && d > 2 ? min(2.5, Double(d - 2) * 0.8) : 0)
                                         .scaleEffect(synced && d == 0 ? 1.0 : 0.96, anchor: .leading)
                                         .frame(maxWidth: .infinity, alignment: .leading)
