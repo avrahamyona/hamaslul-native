@@ -20,12 +20,21 @@ struct AviRoot: View {
     @StateObject private var chrome = AviChromeState()
     @Environment(\.scenePhase) private var scenePhase   // G77: was referenced below but never declared in this overlay (the builder's copy must have added it)
 
-    // G77 (user 17:29, via main): ONE custom chrome on every iOS - the system tab bar + bottom accessory
-    // (AviRootNative, iOS 26+) could not produce Apple's layout (collapsed = home orb / mini / search orb;
-    // the magnifier got squeezed into the mini, button order reversed). AviRootNative.swift is no longer
-    // referenced; the builder can delete the file.
+    // G91 (user 18:07, via main, URGENT): the G77 custom chrome is REVERTED on iOS 26.1+ - the pre-G77 system
+    // Liquid-Glass chrome (what 0.5.51 showed on his phone) was "perfect" for him. His one requested change:
+    // search as a separate corner orb, which AviRootNative now gets natively from role: .search. The custom
+    // layer below (G77) stays ONLY as the iOS 17-25 fallback. AviRootNative.swift is back - do NOT delete it.
     var body: some View {
-        customRoot
+        Group {
+            if #available(iOS 26.1, *) {
+                AviRootNative(onExit: onExit, tab: $tab, showFull: $showFull)
+                    .fullScreenCover(isPresented: $showFull) { FullPlayer() }   // G66: native slide only, no zoom
+                    .overlay(alignment: .bottom) { AviToast().padding(.bottom, 130).allowsHitTesting(false) }
+                    .environment(\.layoutDirection, .rightToLeft)
+            } else {
+                customRoot
+            }
+        }
         .environmentObject(chrome)
         .animation(.easeInOut(duration: 0.2), value: tab)
         // G63: "הוספת שירים לתור" in the queue closes the player and lands on the search tab
