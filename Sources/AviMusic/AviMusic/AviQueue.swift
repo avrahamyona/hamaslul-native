@@ -50,13 +50,15 @@ struct QueueView: View {
             // proven 0.5.45 structure: topBar + greedy list in a plain VStack. The pinned controls ride as a bottom
             // OVERLAY instead, which never disturbs the VStack's layout, and the list's bottom content margin lets
             // every row scroll fully clear of them ("שורה שלישית חתוכה") with a soft fade ("הפס השחור").
+            // G96-fix (CI s0554-queue): the safeAreaInset did NOT hold in the real build - the bar/times still
+            // overlapped "הוספת שירים לתור" and the "+" sat on the bar. Frame-guaranteed instead: the controls are
+            // a plain VStack child BELOW the greedy list, so the list's frame ends at the controls' top edge and no
+            // row can render under them - regardless of safe-area propagation, scroll state or timing.
             VStack(spacing: 0) {
                 topBar.padding(.top, geo.safeAreaInsets.top)   // the chevron clears the status bar
                 list
+                bottomControls(geo)
             }
-            // G96: the controls live in the safe-area inset, not an overlay - the list ends ABOVE them, so the
-            // progress bar, times and "+" can never overlap "הוספת שירים לתור" again (the G75 estimate race).
-            .safeAreaInset(edge: .bottom) { bottomControls(geo) }
         }
         .background { bg }
         .onAppear { if let t = m.current { tint.load(t) } }
@@ -243,16 +245,16 @@ struct QueueView: View {
                         // G96 (approved mock): NO permanent red delete circles - the drag handles stay always-on,
                         // removal is a destructive SWIPE on the row itself.
                         ForEach(queueRows, id: \.self) { i in queueRow(i) }
-                            .onMove { from, to in moveRows(from: from, to: to, map: queueRows) }
                             .deleteDisabled(true)
+                            .onMove { from, to in moveRows(from: from, to: to, map: queueRows) }
                     }
                 }
                 Section { addRow.moveDisabled(true).deleteDisabled(true) }
                 if m.autoplayOn && !autoRows.isEmpty {
                     Section(header: autoplayHeader) {
                         ForEach(autoRows, id: \.self) { i in queueRow(i) }
-                            .onMove { from, to in moveRows(from: from, to: to, map: autoRows) }
                             .deleteDisabled(true)
+                            .onMove { from, to in moveRows(from: from, to: to, map: autoRows) }
                     }
                 }
             }
@@ -308,7 +310,8 @@ struct QueueView: View {
             }.padding(.horizontal, geo.size.width * 0.06).foregroundStyle(Color.white).environment(\.layoutDirection, .leftToRight)
             Spacer().frame(height: 10)   // 0.5.48-fix: FIXED height - a flexible Spacer let the overlay take the full screen height and scattered the controls (builder's diagnosis, CI screenshot s0548-queue)
         }
-        .fixedSize(horizontal: false, vertical: true)   // the inset pins this block at its ideal height, bottom-aligned
+        .fixedSize(horizontal: false, vertical: true)   // the VStack child pins this block at its ideal height
+        .padding(.bottom, geo.safeAreaInsets.bottom)   // G67/G96-fix: the controls clear the home indicator (the safeAreaInset round dropped this)
         // G96: no black fade and no measured-height reporting - nothing scrolls under the controls any more, and
         // the page's continuous cover-tint background shows through behind them (the mock has no black strip).
     }
