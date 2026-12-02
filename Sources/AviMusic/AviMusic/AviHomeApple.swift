@@ -81,6 +81,7 @@ struct AviHomeApple: View {
                     AviMoreFromRow()                                      // row 13: עוד מהאמנים שלך
                     AviRecommendedRow(index: 0)                           // G80+G81: מעריצי X אוהבים (slot-frozen)
                     AviRecommendedRow(index: 1)                           // G80+G81: a second seed artist
+                    AviPopularRow()                                       // G86: פופולרי - 10 IL trends (slot-frozen)
                     AviItemRow(title: "חדש ופופולרי בישראל", items: AviQueryRows.trending)   // row 14 (approximation)
                     AviItemRow(title: "פלייליסטים לפי סגנון", items: AviQueryRows.genres)    // row 15 (approximation)
                     AviItemRow(title: "לפי מצב הרוח עכשיו", items: AviQueryRows.byHour, keepOrder: true)   // row 16, the home's last row (G72 item 2: the page ends here)
