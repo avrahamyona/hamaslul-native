@@ -169,9 +169,11 @@ struct AviHomeShelves: View {
     enum Row { case topPicks, forYou, stations, moods }
     let row: Row          // each row is its own view in the hierarchy, so @EnvironmentObject resolves
     @EnvironmentObject var m: AviModel
+    @ObservedObject private var freeze = AviHomeFreezeStore.shared   // G76
     @State private var busy: String?
-    private var top: [String] { AviTaste.topArtists(liked: m.lib.liked) }   // G48: listening + starred artists + starred songs
+    private var top: [String] { freeze.artists(liked: m.lib.liked) }   // G48 weights, G76: frozen per slot (live until the first snapshot)
     private var mostPlayed: [AviTrack] {
+        if !freeze.snap.mostPlayed.isEmpty { return freeze.snap.mostPlayed }   // G76
         var c: [String: (AviTrack, Int)] = [:]; for t in m.lib.history { c[t.id] = (t, (c[t.id]?.1 ?? 0) + 1) }
         return c.values.sorted { $0.1 > $1.1 }.prefix(30).map { $0.0 }
     }
