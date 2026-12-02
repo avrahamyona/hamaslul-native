@@ -21,6 +21,7 @@ struct AviRoot: View {
     @State private var showFull = false
     @StateObject private var chrome = AviChromeState()
     @Namespace private var ns
+    @Environment(\.scenePhase) private var scenePhase   // CI-merge fix: G70's onChange needs this declared
 
     var body: some View {
         Group {
@@ -37,6 +38,8 @@ struct AviRoot: View {
         .animation(.easeInOut(duration: 0.2), value: tab)
         // G63: "הוספת שירים לתור" in the queue closes the player and lands on the search tab
         .onReceive(NotificationCenter.default.publisher(for: .aviOpenSearch)) { _ in showFull = false; tab = 4 }
+        // G70: every exit to background saves the current song + queue + position (user 07:52), even when paused.
+        .onChange(of: scenePhase) { _, phase in if phase == .background { m.captureResumeNow() } }
     }
 
     private var customRoot: some View {
