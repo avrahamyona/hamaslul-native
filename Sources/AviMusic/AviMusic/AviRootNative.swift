@@ -19,12 +19,11 @@ struct AviRootNative: View {
             Tab("חדש", systemImage: "square.grid.2x2.fill", value: 1) { AviBrowse() }
             Tab("פודקאסטים", systemImage: "mic.fill", value: 2) { PodcastsTab() }
             Tab("ספריה", systemImage: "music.note.list", value: 3) { AviLibraryView() }
-            // G67a (user approved 07:00, via main): search becomes a role: .search Tab. In the minimized bar (scroll down)
-            // the system then shows the separate magnifier circle next to the inline mini player, like Apple Music (OBSERVED
-            // t_1a_scroll: [magnifier] [mini] [selected tab]). Expanded it stays in the row of 5 with its label - ESTIMATE:
-            // iOS 26 may render a role:.search tab as a separated orb even when expanded; if a device screenshot shows that,
-            // the fallback is a fully custom chrome (G67b). Supersedes G43's plain-tab decision.
-            Tab("חיפוש", systemImage: "magnifyingglass", value: 4, role: .search) { AviSearchB() }
+            // G69 (user 07:52, via main): search is a PLAIN tab again - in the expanded bar it stays inside the row of 5
+            // (the role:.search experiment of G67a made iOS render it as a separated orb even when expanded, CI s0548-home,
+            // and auto-activated the search field + keyboard on entry, which he rejected). The minimized magnifier comes
+            // from AviNativeMini below instead. Supersedes G67a; the field stays at the TOP of the search page.
+            Tab("חיפוש", systemImage: "magnifyingglass", value: 4) { AviSearchB() }
         }
         .tint(aviRed)
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -53,6 +52,18 @@ struct AviNativeMini: View {
                 // G49: order as in the 20:21 video: next sits next to the title, play is the left-most. Collapsed: play only.
                 if placement != .inline { Button { m.next() } label: { Image(systemName: "forward.fill") } }
                 Button { m.toggle() } label: { Image(systemName: m.isPlaying ? "pause.fill" : "play.fill") }
+                // G69 (user 07:52: minimized = home on the right, mini in the middle, search circle on the left, "מושלם"):
+                // when the bar minimizes, the accessory goes inline and carries our own magnifier at its trailing (left)
+                // end; tapping it jumps to the search tab through the G63 notification. UNVERIFIED: how the system
+                // renders the circle inside its glass accessory container - the CI screenshot decides the final look.
+                if placement == .inline {
+                    Button { NotificationCenter.default.post(name: .aviOpenSearch, object: nil) } label: {
+                        Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold))
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(.ultraThinMaterial))
+                            .contentShape(Circle())
+                    }.buttonStyle(.plain)
+                }
             }.padding(.horizontal, 14)
         }
     }
