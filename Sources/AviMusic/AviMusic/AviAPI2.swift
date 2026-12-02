@@ -156,6 +156,40 @@ extension AviAPI {
         return AviAlbumDetail(title: name, kind: "", year: "", artists: uploader.isEmpty ? [] : [uploader], tracks: tracks)
     }
 
+    // G74א (user approved 8:25): the artist page caches releases + similar artists + the fallback song list
+    // for 24h (same UserDefaults pattern as the album cache). A cached page renders instantly on re-entry;
+    // the loaders then refresh each slice quietly and re-save it (merge - one slice never wipes another).
+    private static let artistPagePrefix = "avi_artistpage_v1_"
+    static func cachedArtistPage(_ id: String) -> (releases: [AviAlbumRef], similar: [AviArtist], songs: [AviTrack])? {
+        guard let data = UserDefaults.standard.data(forKey: artistPagePrefix + id),
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let savedAt = j["savedAt"] as? TimeInterval, Date().timeIntervalSince1970 - savedAt < 86400 else { return nil }
+        let releases: [AviAlbumRef] = ((j["releases"] as? [[String: Any]]) ?? []).compactMap { r in
+            guard let i = r["i"] as? String, let t = r["t"] as? String else { return nil }
+            return AviAlbumRef(id: i, title: t, thumb: (r["h"] as? String).flatMap { URL(string: $0) },
+                               artistName: (r["a"] as? String) ?? "", year: (r["y"] as? String) ?? "", kind: (r["k"] as? String) ?? "album")
+        }
+        let similar: [AviArtist] = ((j["similar"] as? [[String: Any]]) ?? []).compactMap { r in
+            guard let i = r["i"] as? String, let n = r["n"] as? String else { return nil }
+            return AviArtist(id: i, name: n, avatar: (r["h"] as? String).flatMap { URL(string: $0) })
+        }
+        let songs: [AviTrack] = ((j["songs"] as? [[String: Any]]) ?? []).compactMap { r in
+            guard let i = r["i"] as? String, let t = r["t"] as? String else { return nil }
+            return AviTrack(id: i, title: t, artist: (r["a"] as? String) ?? "", dur: (r["d"] as? Int) ?? 0)
+        }
+        guard !releases.isEmpty || !similar.isEmpty || !songs.isEmpty else { return nil }
+        return (releases, similar, songs)
+    }
+    static func cacheArtistPageSlice(_ id: String, releases: [AviAlbumRef]? = nil, similar: [AviArtist]? = nil, songs: [AviTrack]? = nil) {
+        let key = artistPagePrefix + id
+        var j: [String: Any] = (UserDefaults.standard.data(forKey: key)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
+        if let releases { j["releases"] = releases.map { ["i": $0.id, "t": $0.title, "h": $0.thumb?.absoluteString ?? "", "a": $0.artistName, "y": $0.year, "k": $0.kind] } }
+        if let similar { j["similar"] = similar.map { ["i": $0.id, "n": $0.name, "h": $0.avatar?.absoluteString ?? ""] } }
+        if let songs { j["songs"] = songs.map { ["i": $0.id, "t": $0.title, "a": $0.artist, "d": $0.dur] } }
+        j["savedAt"] = Date().timeIntervalSince1970
+        if let data = try? JSONSerialization.data(withJSONObject: j) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
     private static let albumCachePrefix = "avi_album_"
     private static func cacheAlbum(_ d: AviAlbumDetail, id: String) {
         let tracks = d.tracks.map { ["i": $0.id, "t": $0.title, "a": $0.artist, "d": $0.dur] as [String: Any] }
