@@ -12,7 +12,10 @@ private struct AviPlayerPresenter: ViewModifier {
 struct AviRoot: View {
     @EnvironmentObject var m: AviModel
     var onExit: () -> Void
-    @State private var tab = UserDefaults.standard.integer(forKey: "aviTab") // aviTab key exists only in CI screenshot runs
+    @State private var tab: Int = {   // aviTab key exists only in CI screenshot runs
+        let t = UserDefaults.standard.integer(forKey: "aviTab")
+        return [0, 2, 3, 4].contains(t) ? t : 0   // G85: tag 1 no longer exists - a stored 1 would show a blank page
+    }()
     @State private var showFull = false
     @StateObject private var chrome = AviChromeState()
     @Environment(\.scenePhase) private var scenePhase   // G77: was referenced below but never declared in this overlay (the builder's copy must have added it)
@@ -38,14 +41,14 @@ struct AviRoot: View {
     private var customRoot: some View {
         TabView(selection: $tab) {
             AviHomeApple(onExit: onExit).toolbar(.hidden, for: .tabBar).tag(0)
-            AviBrowse().toolbar(.hidden, for: .tabBar).tag(1)
+            // G85 (user 17:39, via main): the "חדש" tab and its page are removed - 4 tabs, no navigation leftovers.
             PodcastsTab().toolbar(.hidden, for: .tabBar).tag(2)
             AviLibraryView().toolbar(.hidden, for: .tabBar).tag(3)
             AviSearchB().toolbar(.hidden, for: .tabBar).tag(4)
         }
         .tint(aviRed)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            // G77: scrolled down = three separate pieces (tab orb | mini | search orb); at rest = mini over the row of 5
+            // G77: scrolled down = three separate pieces (tab orb | mini | search orb); at rest = mini over the row of 4 (G85)
             Group {
                 if chrome.minimized {
                     AviCollapsedChrome(tab: $tab) { showFull = true }
@@ -367,45 +370,6 @@ struct PlaylistView: View {
 
 }
 
-// "חדש": genre tiles, each opens a 30-song list for that style.
-struct AviBrowse: View {
-    @EnvironmentObject var m: AviModel
-    @EnvironmentObject private var chrome: AviChromeState
-    static let tiles: [(String, String)] = [
-        ("מוזיקה ים תיכונית", "מוזיקה פופ ים תיכונית"), ("מוזיקה ערבית", "מוזיקה ערבית אמיתית"),
-        ("מוזיקה יהודית", "מוזיקה יהודית"), ("שירי שבת", "שירי שבת"), ("מוזיקה עברית", "מוזיקה עברית להיטים"),
-        ("חסידי", "ניגוני חסידות"), ("פיוטים", "פיוטים ובקשות"), ("רגוע", "שירים רגועים"),
-        ("אנרגטי", "שירים אנרגטיים"), ("נוסטלגיה", "להיטי שנות ה-90 עברית"), ("ריצה ואימון", "שירי ריצה ואימון"), ("לימודים", "מוזיקה ללימודים")]
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    AviScrollProbe()
-                    AviNewHero()
-                    Text("עיון לפי סגנון").font(.system(size: 22, weight: .bold)).padding(.horizontal, 16)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        ForEach(Array(Self.tiles.enumerated()), id: \.offset) { i, tile in
-                            NavigationLink(value: GenreRef(title: tile.0, query: tile.1)) {
-                                Text(tile.0).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, minHeight: 90)
-                                    .background(LinearGradient(colors: [AviBrowse.hue(i), AviBrowse.hue(i).opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(16)
-                }.padding(.bottom, 90)
-            }
-            .navigationTitle("חדש")
-            .navigationDestination(for: GenreRef.self) { GenreView(ref: $0) }
-            .aviDestinations()
-        }
-    }
-    static func hue(_ i: Int) -> Color {
-        [Color(hex: 0xFA2D48), Color(hex: 0xE0662B), Color(hex: 0x8E44AD), Color(hex: 0x2C7BE5), Color(hex: 0x16A085),
-         Color(hex: 0xC0392B), Color(hex: 0x34495E), Color(hex: 0x27AE60), Color(hex: 0xF39C12), Color(hex: 0x7F8C8D),
-         Color(hex: 0xD35400), Color(hex: 0x2980B9)][i % 12]
-    }
-}
 struct GenreRef: Hashable { let title: String; let query: String }
 struct GenreView: View {
     @EnvironmentObject var m: AviModel
