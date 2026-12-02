@@ -472,7 +472,6 @@ struct MiniPlayer: View {
                 Button(action: open) {
                     HStack(spacing: 12) {
                         Art(t: t, size: 44).aviZoomSource(id: "player", in: ns)
-                            .background(GeometryReader { g in Color.clear.preference(key: AviMiniArtKey.self, value: g.frame(in: .global)) })   // G61
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                             Text(m.message ?? (m.loading ? "טוען…" : t.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -489,7 +488,6 @@ struct MiniPlayer: View {
             .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 1))
             .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
             .padding(.horizontal, 20)
-            .onPreferenceChange(AviMiniArtKey.self) { AviZoomBridge.shared.miniArt = $0 }   // G61
         }
     }
 }
