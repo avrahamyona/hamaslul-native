@@ -104,7 +104,9 @@ struct FullPlayer: View {
                     HStack(alignment: .center, spacing: 18) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.system(size: 20, weight: .bold)).foregroundStyle(fg).lineLimit(1).id("ttl-\(t.id)").transition(.opacity)
-                            Button { withAnimation(.easeOut(duration: 0.15)) { artistPop.toggle() } } label: {
+                            // G89 (user 17:44, via main, video): tap-opened popups use Apple Music's menu animation -
+                            // a quick spring that grows the card out of the tapped element, not a plain ease-out.
+                            Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.72)) { artistPop.toggle() } } label: {
                                 Text(t.artist).font(.system(size: 17)).foregroundStyle(sub).lineLimit(1).id("art-\(t.id)").transition(.opacity)   // G61: crossfade on song change
                             }.buttonStyle(.plain)
                         }
@@ -154,7 +156,7 @@ struct FullPlayer: View {
                                     albumSub = (k == "single" ? "Single - " : (k == "ep" ? "EP - " : "")) + a.title
                                 }
                             }
-                            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)))
+                            .transition(.opacity.combined(with: .scale(scale: 0.7, anchor: .bottomLeading)))   // G89: grows from the artist name (ESTIMATE of Apple's spring scale)
                         }
                     }
                     if let msg = m.message, !msg.hasPrefix("טוען") { Text(msg).font(.callout).foregroundStyle(aviRed).padding(.horizontal, 28).padding(.top, 4) }
@@ -215,7 +217,7 @@ struct FullPlayer: View {
                     }
                 })
         }
-        .contentShape(Rectangle()).onTapGesture { if artistPop { artistPop = false } }
+        .contentShape(Rectangle()).onTapGesture { if artistPop { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { artistPop = false } } }   // G89: same spring on close
         .background {   // G57: blurred cover colours (v4), the old flat wash stays underneath as fallback
             ZStack {
                 wash.animation(.easeInOut(duration: 0.6), value: tint.color.description)
