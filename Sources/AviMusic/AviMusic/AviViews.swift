@@ -4,13 +4,8 @@ let aviRed = Color(hex: 0xFA2D48)
 
 private struct AviPlayerPresenter: ViewModifier {
     @Binding var showFull: Bool
-    var ns: Namespace.ID
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.fullScreenCover(isPresented: $showFull) { FullPlayer().aviZoomDestination(id: "player", in: ns) }
-        } else {
-            content.fullScreenCover(isPresented: $showFull) { FullPlayer() }
-        }
+        content.fullScreenCover(isPresented: $showFull) { FullPlayer() }   // G66: native fullScreenCover slide only, no zoom
     }
 }
 
@@ -20,26 +15,24 @@ struct AviRoot: View {
     @State private var tab = UserDefaults.standard.integer(forKey: "aviTab") // aviTab key exists only in CI screenshot runs
     @State private var showFull = false
     @StateObject private var chrome = AviChromeState()
-    @Namespace private var ns
-    @Environment(\.scenePhase) private var scenePhase   // CI-merge fix: G70's onChange needs this declared
+    @Environment(\.scenePhase) private var scenePhase   // G77: was referenced below but never declared in this overlay (the builder's copy must have added it)
 
+    // G77 (user 17:29, via main): ONE custom chrome on every iOS - the system tab bar + bottom accessory
+    // (AviRootNative, iOS 26+) could not produce Apple's layout (collapsed = home orb / mini / search orb;
+    // the magnifier got squeezed into the mini, button order reversed). AviRootNative.swift is no longer
+    // referenced; the builder can delete the file.
     var body: some View {
-        Group {
-            if #available(iOS 26.1, *) {
-                AviRootNative(onExit: onExit, tab: $tab, showFull: $showFull)
-                    .fullScreenCover(isPresented: $showFull) { FullPlayer() }   // G59: full screen on the iOS 26 path (was .sheet)
-                    .overlay(alignment: .bottom) { AviToast().padding(.bottom, 130).allowsHitTesting(false) }
-                    .environment(\.layoutDirection, .rightToLeft)
-            } else {
-                customRoot
-            }
-        }
+        customRoot
         .environmentObject(chrome)
         .animation(.easeInOut(duration: 0.2), value: tab)
         // G63: "הוספת שירים לתור" in the queue closes the player and lands on the search tab
         .onReceive(NotificationCenter.default.publisher(for: .aviOpenSearch)) { _ in showFull = false; tab = 4 }
         // G70: every exit to background saves the current song + queue + position (user 07:52), even when paused.
-        .onChange(of: scenePhase) { _, phase in if phase == .background { m.captureResumeNow() } }
+        // G76: returning to the foreground re-checks the recommendation slot (06/15/18 Asia/Jerusalem).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { m.captureResumeNow() }
+            else if phase == .active { AviHomeFreezeStore.shared.refreshIfNeeded(liked: m.lib.liked, history: m.lib.history) }
+        }
     }
 
     private var customRoot: some View {
@@ -52,13 +45,21 @@ struct AviRoot: View {
         }
         .tint(aviRed)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
-                if m.current != nil { MiniPlayer(ns: ns) { showFull = true }.padding(.bottom, chrome.minimized ? 0 : 8) }
-                AviFloatingTabBar(tab: $tab)
-            }.background(alignment: .bottom) { AviChromeVeil() }
+            // G77: scrolled down = three separate pieces (tab orb | mini | search orb); at rest = mini over the row of 5
+            Group {
+                if chrome.minimized {
+                    AviCollapsedChrome(tab: $tab) { showFull = true }
+                } else {
+                    VStack(spacing: 8) {
+                        if m.current != nil { MiniPlayer { showFull = true } }
+                        AviFloatingTabBar(tab: $tab)
+                    }
+                }
+            }
+            .background(alignment: .bottom) { AviChromeVeil() }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: chrome.minimized)
         }
-        .modifier(AviPlayerPresenter(showFull: $showFull, ns: ns))
+        .modifier(AviPlayerPresenter(showFull: $showFull))
         .overlay(alignment: .bottom) { AviToast().padding(.bottom, 190).allowsHitTesting(false) }
         .animation(.easeInOut(duration: 0.2), value: m.toast)
         .environment(\.layoutDirection, .rightToLeft)
@@ -467,14 +468,13 @@ struct AviRadio: View {
 struct MiniPlayer: View {
     @EnvironmentObject var m: AviModel
     @EnvironmentObject var chrome: AviChromeState
-    var ns: Namespace.ID
     var open: () -> Void
     var body: some View {
         if let t = m.current {
             HStack(spacing: 12) {
                 Button(action: open) {
                     HStack(spacing: 12) {
-                        Art(t: t, size: 44).aviZoomSource(id: "player", in: ns)
+                        Art(t: t, size: 44)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                             Text(m.message ?? (m.loading ? "טוען…" : t.artist)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -492,6 +492,59 @@ struct MiniPlayer: View {
             .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
             .padding(.horizontal, 20)
         }
+    }
+}
+
+
+// G77 (user 17:29, via main; mock mini2_action): scrolled-down chrome = THREE separate floating pieces like
+// Apple Music: the selected tab's circle at the right, the mini-player capsule in the middle (cover, name,
+// artist, pause, skip - skip left-most as in Apple's RTL), and a separate search circle at the left.
+struct AviCollapsedChrome: View {
+    @EnvironmentObject var m: AviModel
+    @EnvironmentObject var chrome: AviChromeState
+    @Binding var tab: Int
+    var open: () -> Void
+    private var orb: some View { Circle().stroke(Color.primary.opacity(0.12), lineWidth: 1) }
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { chrome.minimized = false } label: {   // the selected tab's orb; tap restores the full bar
+                Image(systemName: aviTabItems.first { $0.0 == tab }?.2 ?? "house.fill")
+                    .font(.system(size: 19, weight: .semibold)).foregroundStyle(aviRed)
+                    .frame(width: 48, height: 48).contentShape(Circle())
+            }.buttonStyle(.plain)
+            .background(.regularMaterial, in: Circle())
+            .overlay(orb)
+            if let t = m.current {
+                HStack(spacing: 10) {
+                    Button(action: open) {
+                        HStack(spacing: 10) {
+                            Art(t: t, size: 36)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(t.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                Text(t.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Button { m.toggle() } label: { Image(systemName: m.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 20)) }
+                    Button { m.next() } label: { Image(systemName: "forward.fill").font(.system(size: 17)) }   // left-most in RTL, like Apple
+                }
+                .foregroundStyle(.primary).padding(.horizontal, 12).padding(.vertical, 7)
+                .frame(maxWidth: .infinity).layoutPriority(1)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 1))
+            }
+            // G77/mock3: opens the search page (never the keyboard); a second tap while already there focuses the field
+            Button { if tab == 4 { NotificationCenter.default.post(name: .aviFocusSearchField, object: nil) } else { tab = 4 } } label: {
+                Image(systemName: "magnifyingglass").font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(tab == 4 ? aviRed : Color.primary.opacity(0.85))
+                    .frame(width: 48, height: 48).contentShape(Circle())
+            }.buttonStyle(.plain)
+            .background(.regularMaterial, in: Circle())
+            .overlay(orb)
+        }
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
+        .padding(.horizontal, 20).padding(.bottom, 6)
     }
 }
 
